@@ -1,6 +1,7 @@
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import cookieParser from 'cookie-parser';
+import { json, RequestHandler } from 'express';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
@@ -8,6 +9,9 @@ async function bootstrap() {
 
   app.setGlobalPrefix('api');
   app.use(cookieParser());
+  const motorcycleJson = json({ limit: '3mb' });
+  const parseMotorcycleBody: RequestHandler = (req, res, next) => motorcycleJson(req, res, next);
+  app.use('/api/motorcycles', parseMotorcycleBody);
   app.enableCors({
     origin: process.env.CORS_ORIGIN?.split(',').map((s) => s.trim()) ?? 'http://localhost:3000',
     credentials: true,

@@ -432,12 +432,56 @@ test('11. Ausencia total de movimientos financieros involuntarios', async () => 
   assert.equal(await prisma.sale.count({ where: { motorcycleId: { in: ids } } }), 0);
 });
 
+test('12. Fechas de calendario y campos obligatorios en altas y ediciones', async () => {
+  const auth = { cookies: adminCookie, csrf: adminCsrf };
+  for (const entryDate of [undefined, '2026-02-30', '2026-12-20T00:00:00Z']) {
+    const result = await req('/motorcycles', { ...auth, method: 'POST', body: motoPayload({ entryDate }) });
+    assert.equal(result.status, 400);
+  }
+  for (const body of [{ brand: null }, { model: ' ' }, { currency: null }, { salePrice: null }, { entryDate: null }, { currency: 'USD' }]) {
+    const result = await req(`/motorcycles/${motoA.id}`, { ...auth, method: 'PATCH', body });
+    assert.equal(result.status, 400, JSON.stringify(body));
+  }
+  assert.equal((await req('/motorcycles/invalid-id', { cookies: adminCookie })).status, 400);
+});
+
+test('13. Altas simultáneas, reserva única e historial atómico', async () => {
+  const auth = { cookies: adminCookie, csrf: adminCsrf };
+  const results = await Promise.all(Array.from({ length: 4 }, () =>
+    req('/motorcycles', { ...auth, method: 'POST', body: motoPayload({ chassisNumber: null, engineNumber: null }) }),
+  ));
+  for (const result of results) {
+    assert.equal(result.status, 201);
+    createdMotorcycleIds.push(result.data.id);
+  }
+  assert.equal(new Set(results.map(({ data }) => data.internalCode)).size, results.length);
+  const id = results[0].data.id;
+  const reserves = await Promise.all(Array.from({ length: 3 }, () =>
+    req(`/motorcycles/${id}/reserve`, { ...auth, method: 'POST' }),
+  ));
+  assert.deepEqual(reserves.map(({ status }) => status).sort(), [200, 400, 400]);
+  const detail = await req(`/motorcycles/${id}`, { cookies: adminCookie });
+  assert.equal(detail.data.history.filter(({ action }) => action === 'MOTORCYCLE_RESERVED').length, 1);
+  assert.equal(detail.data.history.find(({ action }) => action === 'MOTORCYCLE_RESERVED').after.status, 'RESERVED');
+});
+
+test('14. Identificadores duplicados con diferencias de mayúsculas o espacios', async () => {
+  const auth = { cookies: adminCookie, csrf: adminCsrf };
+  for (const body of [
+    { chassisNumber: `  ${chassisA.toLowerCase()} `, engineNumber: null },
+    { chassisNumber: null, engineNumber: `  ${engineA.toLowerCase()} ` },
+  ]) {
+    assert.equal((await req('/motorcycles', { ...auth, method: 'POST', body: motoPayload(body) })).status, 409);
+    assert.equal((await req(`/motorcycles/${motoB.id}`, { ...auth, method: 'PATCH', body })).status, 409);
+  }
+});
+
 test.after(async () => {
   if (createdMotorcycleIds.length) {
     const rows = await prisma.motorcycle.findMany({ where: { id: { in: createdMotorcycleIds } }, select: { photoPath: true } });
     const fs = await import('node:fs/promises');
     for (const r of rows) {
-      if (r.photoPath) await fs.unlink(resolve(dirname(fileURLToPath(import.meta.url)), `../storage/motorcycles/${r.photoPath}`)).catch(() => {});
+      if (r.photoPath) await fs.unlink(resolve(process.env.MOTORCYCLE_PHOTO_DIR || 'storage/motorcycles', r.photoPath)).catch(() => {});
     }
     await prisma.motorcycle.deleteMany({ where: { id: { in: createdMotorcycleIds } } });
   }

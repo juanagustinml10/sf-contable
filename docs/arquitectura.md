@@ -9,7 +9,7 @@ Implementar el catálogo interno de motos para administración (una unidad por r
 - **Monorepo simple:** `frontend` (Next.js) y `backend` (NestJS).
 - **Mismo origen para la API:** Next.js reescribe `/api/:path*` hacia `BACKEND_API_URL`, evitando CORS complejos y manteniendo cookies `HttpOnly` same-origin.
 - **Separación por capas y dominio:** guards, decoradores y utilidades de seguridad en `src/common`; módulos de negocio en `src/modules`.
-- **Datos demostrativos aislados** en `frontend/src/lib/demo-data.ts` (dashboard); el portal del cliente consume únicamente datos reales y muestra secciones vacías hasta la Etapa 4.
+- **Datos demostrativos aislados** en `frontend/src/lib/demo-data.ts` (dashboard); el portal del cliente consume únicamente datos reales y muestra secciones vacías hasta que existan operaciones financieras reales.
 
 ## Frontend (Next.js App Router)
 
@@ -64,7 +64,7 @@ Implementar el catálogo interno de motos para administración (una unidad por r
 
 - `frontend/src/lib/api.ts` centraliza cookies y CSRF; ningún token se guarda en `localStorage` o `sessionStorage`.
 - `frontend/next.config.ts` define el rewrite same-origin hacia el backend.
-- `backend/scripts/run-integration.mjs` crea la BD de pruebas `sf_motos_intelligence_test`, aplica migraciones y seed con credenciales/pepper de prueba, y ejecuta las suites de Etapa 2, Etapa 3 y Etapa 4 (36 pruebas) contra un backend aislado en `PORT=3002`.
+- `backend/scripts/run-integration.mjs` crea la BD de pruebas `sf_motos_intelligence_test`, aplica migraciones y seed con credenciales/pepper de prueba, y ejecuta las suites de Etapa 2, Etapa 3 y Etapa 4 (39 pruebas) contra un backend aislado en `PORT=3002` con su propia carpeta temporal de fotos.
 
 ## Principios para la lógica financiera (etapas posteriores)
 

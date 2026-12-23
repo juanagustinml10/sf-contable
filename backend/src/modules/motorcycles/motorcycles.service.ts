@@ -4,8 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AuditAction, Currency, Prisma } from '@prisma/client';
-import { randomBytes } from 'crypto';
+import { AuditAction, Currency, MotorcycleStatus, Prisma } from '@prisma/client';
+import { randomBytes, randomUUID } from 'crypto';
 import { mkdir, readFile, unlink, writeFile } from 'fs/promises';
 import path from 'path';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -40,7 +40,9 @@ const MOTORCYCLE_SELECT = {
   updatedAt: true,
 } satisfies Prisma.MotorcycleSelect;
 
-const PHOTO_DIR = path.resolve(process.cwd(), 'storage', 'motorcycles');
+function photoDirectory() {
+  return path.resolve(process.env.MOTORCYCLE_PHOTO_DIR || path.join('storage', 'motorcycles'));
+}
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 
 function serializeMotorcycle(row: {
@@ -79,6 +81,17 @@ function serializeMotorcycle(row: {
   };
 }
 
+function auditSnapshot(row: Prisma.MotorcycleGetPayload<{ select: typeof MOTORCYCLE_SELECT }>) {
+  const { brand, model, year, color, displacement, chassisNumber, engineNumber, supplierId, entryDate, notes } = row;
+  return {
+    brand, model, year, color, displacement, chassisNumber, engineNumber, supplierId, notes,
+    entryDate: entryDate.toISOString().slice(0, 10),
+    purchasePrice: row.purchasePrice?.toFixed(2) ?? null,
+    salePrice: row.salePrice.toFixed(2),
+    currency: row.currency,
+  };
+}
+
 @Injectable()
 export class MotorcyclesService {
   constructor(
@@ -87,34 +100,31 @@ export class MotorcyclesService {
   ) {}
 
   private async savePhoto(motorcycleId: string, photoData: string): Promise<string> {
-    if (photoData.length > MAX_PHOTO_BYTES * 1.4) {
-      throw new BadRequestException('La fotograf�?a es demasiado grande (mǭximo 2 MB).');
-    }
     const match = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\r\n]+)$/.exec(photoData);
-    if (!match) throw new BadRequestException('Formato de fotograf�?a no vǭlido.');
+    if (!match) throw new BadRequestException('Formato de fotografía no válido.');
     const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
     const buffer = Buffer.from(match[2].replace(/\r?\n/g, ''), 'base64');
     if (buffer.length === 0 || buffer.length > MAX_PHOTO_BYTES) {
-      throw new BadRequestException('La fotograf�?a es demasiado grande o estǭ vac�?a.');
+      throw new BadRequestException('La fotografía es demasiado grande o estǭ vacía.');
     }
     const png = buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
     const jpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
     const webp = buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
     const valid = (ext === 'png' && png) || (ext === 'jpg' && jpeg) || (ext === 'webp' && webp);
-    if (!valid) throw new BadRequestException('El contenido del archivo no corresponde a una imagen vǭlida.');
+    if (!valid) throw new BadRequestException('El contenido del archivo no corresponde a una imagen válida.');
 
-    await mkdir(PHOTO_DIR, { recursive: true });
+    await mkdir(photoDirectory(), { recursive: true });
     const fileName = `${motorcycleId}-${randomBytes(6).toString('hex')}.${ext}`;
-    await writeFile(path.join(PHOTO_DIR, fileName), buffer, { mode: 0o600 });
+    await writeFile(path.join(photoDirectory(), fileName), buffer, { mode: 0o600 });
     return fileName;
   }
 
   private async removePhoto(photoPath: string | null) {
     if (!photoPath) return;
     const safe = path.basename(photoPath);
-    // Solo se eliminan archivos generados por la aplicaciǭn dentro de PHOTO_DIR.
-    if (!/^[0-9a-f-]{36}-[0-9a-f]{12}\.(jpg|png|webp)$/i.test(safe)) return;
-    await unlink(path.join(PHOTO_DIR, safe)).catch(() => undefined);
+    // Solo se eliminan archivos generados por la aplicación dentro de photoDirectory().
+    if (!/^(?:MOT-\d+|[0-9a-f-]{36})-[0-9a-f]{12}\.(jpg|png|webp)$/i.test(safe)) return;
+    await unlink(path.join(photoDirectory(), safe)).catch(() => undefined);
   }
 
   async getPhoto(id: string): Promise<{ buffer: Buffer; mime: string }> {
@@ -122,16 +132,16 @@ export class MotorcyclesService {
       where: { id },
       select: { photoPath: true },
     });
-    if (!motorcycle || !motorcycle.photoPath) throw new NotFoundException('Fotograf�?a no disponible.');
-    const fullPath = path.join(PHOTO_DIR, path.basename(motorcycle.photoPath));
-    if (!fullPath.startsWith(PHOTO_DIR + path.sep)) throw new NotFoundException('Fotograf�?a no disponible.');
+    if (!motorcycle || !motorcycle.photoPath) throw new NotFoundException('Fotografía no disponible.');
+    const fullPath = path.join(photoDirectory(), path.basename(motorcycle.photoPath));
+    if (!fullPath.startsWith(photoDirectory() + path.sep)) throw new NotFoundException('Fotografía no disponible.');
     try {
       const buffer = await readFile(fullPath);
       const ext = path.extname(fullPath).toLowerCase();
       const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
       return { buffer, mime };
     } catch {
-      throw new NotFoundException('Fotograf�?a no disponible.');
+      throw new NotFoundException('Fotografía no disponible.');
     }
   }
 
@@ -141,175 +151,127 @@ export class MotorcyclesService {
     if (!supplier) throw new BadRequestException('El proveedor seleccionado no existe.');
   }
 
-  private async nextInternalCode(): Promise<string> {
-    const count = await this.prisma.motorcycle.count();
-    for (let i = 0; i < 200; i++) {
-      const candidate = `MOT-${String(count + i + 1).padStart(5, '0')}`;
-      const exists = await this.prisma.motorcycle.findUnique({ where: { internalCode: candidate }, select: { id: true } });
-      if (!exists) return candidate;
-    }
-    throw new Error('No se pudo asignar un cǭdigo interno ǧnico.');
-  }
-
   private handleUniqueError(e: unknown): never {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-      const target = Array.isArray(e.meta?.target) ? e.meta.target.join(',') : String(e.meta?.target || '');
-      if (target.includes('chassisNumber')) throw new ConflictException('Ya existe una moto con ese nǧmero de chasis.');
-      if (target.includes('engineNumber')) throw new ConflictException('Ya existe una moto con ese nǧmero de motor.');
+      const target = String(e.meta?.target ?? '');
+      if (target.includes('chassisNumber')) throw new ConflictException('Ya existe una moto con ese número de chasis.');
+      if (target.includes('engineNumber')) throw new ConflictException('Ya existe una moto con ese número de motor.');
       if (target.includes('plate')) throw new ConflictException('Ya existe una moto con esa patente.');
-      throw new ConflictException('Ya existe una moto con ese identificador ǧnico.');
+      throw new ConflictException('Ya existe una moto con ese identificador único.');
     }
     throw e;
   }
 
   async create(dto: CreateMotorcycleDto, actorId: string, ip?: string | null, ua?: string | null) {
     await this.ensureSupplierExists(dto.supplierId);
-    const internalCode = await this.nextInternalCode();
-    const photoPath = dto.photoData ? await this.savePhoto(internalCode, dto.photoData) : null;
+    const id = randomUUID();
+    const photoPath = dto.photoData ? await this.savePhoto(id, dto.photoData) : null;
 
-    let motorcycle;
     try {
-      motorcycle = await this.prisma.motorcycle.create({
-        data: {
-          internalCode,
-          brand: dto.brand.trim(),
-          model: dto.model.trim(),
-          year: dto.year ?? null,
-          color: dto.color ?? null,
-          displacement: dto.displacement ?? null,
-          chassisNumber: dto.chassisNumber ?? null,
-          engineNumber: dto.engineNumber ?? null,
-          supplierId: dto.supplierId ?? null,
-          entryDate: dto.entryDate ? new Date(`${dto.entryDate}T00:00:00.000Z`) : new Date(),
-          purchasePrice: dto.purchasePrice ? new Prisma.Decimal(dto.purchasePrice) : null,
-          salePrice: new Prisma.Decimal(dto.salePrice),
-          currency: dto.currency,
-          notes: dto.notes ?? null,
-          photoPath,
-          status: 'AVAILABLE',
-          condition: 'NEW',
-        },
-        select: { ...MOTORCYCLE_SELECT, supplier: { select: { id: true, name: true } } },
+      return await this.prisma.$transaction(async (tx) => {
+        const [{ sequence }] = await tx.$queryRaw<Array<{ sequence: bigint }>>`SELECT nextval('"Motorcycle_internal_code_seq"') AS sequence`;
+        const motorcycle = await tx.motorcycle.create({
+          data: {
+            id,
+            internalCode: 'MOT-' + sequence.toString().padStart(5, '0'),
+            brand: dto.brand.trim(),
+            model: dto.model.trim(),
+            year: dto.year ?? null,
+            color: dto.color ?? null,
+            displacement: dto.displacement ?? null,
+            chassisNumber: dto.chassisNumber ?? null,
+            engineNumber: dto.engineNumber ?? null,
+            supplierId: dto.supplierId ?? null,
+            entryDate: new Date(dto.entryDate),
+            purchasePrice: dto.purchasePrice ? new Prisma.Decimal(dto.purchasePrice) : null,
+            salePrice: new Prisma.Decimal(dto.salePrice),
+            currency: dto.currency,
+            notes: dto.notes ?? null,
+            photoPath,
+            status: 'AVAILABLE',
+            condition: 'NEW',
+          },
+          select: { ...MOTORCYCLE_SELECT, supplier: { select: { id: true, name: true } } },
+        });
+
+        await this.audit.log({
+          actorUserId: actorId,
+          actorType: 'ADMIN_USER',
+          action: 'MOTORCYCLE_CREATED',
+          entityType: 'Motorcycle',
+          entityId: motorcycle.id,
+          summary: `Moto ingresada: ${motorcycle.brand} ${motorcycle.model} (${motorcycle.internalCode}). Sin movimientos financieros.`,
+          after: { ...auditSnapshot(motorcycle), hasPhoto: Boolean(motorcycle.photoPath) },
+          ipAddress: ip,
+          userAgent: ua,
+        }, tx);
+        return serializeMotorcycle(motorcycle);
       });
     } catch (e) {
       await this.removePhoto(photoPath);
       this.handleUniqueError(e);
     }
-
-    await this.audit.log({
-      actorUserId: actorId,
-      actorType: 'ADMIN_USER',
-      action: 'MOTORCYCLE_CREATED',
-      entityType: 'Motorcycle',
-      entityId: motorcycle.id,
-      summary: `Moto ingresada: ${motorcycle.brand} ${motorcycle.model} (${motorcycle.internalCode}). Sin movimientos financieros.`,
-      after: {
-        internalCode: motorcycle.internalCode,
-        brand: motorcycle.brand,
-        model: motorcycle.model,
-        status: motorcycle.status,
-        currency: motorcycle.currency,
-        salePrice: motorcycle.salePrice.toString(),
-        purchasePriceKnown: motorcycle.purchasePrice !== null,
-        supplierId: motorcycle.supplierId,
-      },
-      ipAddress: ip,
-      userAgent: ua,
-    });
-
-    return serializeMotorcycle(motorcycle);
   }
 
   async update(id: string, dto: UpdateMotorcycleDto, actorId: string, ip?: string | null, ua?: string | null) {
-    const existing = await this.prisma.motorcycle.findUnique({ where: { id }, select: MOTORCYCLE_SELECT });
-    if (!existing) throw new NotFoundException('Moto no encontrada.');
-    if (existing.status === 'SOLD' || existing.status === 'INACTIVE') {
-      throw new BadRequestException('No se puede editar una moto vendida o archivada.');
-    }
     await this.ensureSupplierExists(dto.supplierId);
+    const newPhotoPath = dto.photoData ? await this.savePhoto(id, dto.photoData) : null;
 
-    const data: Prisma.MotorcycleUpdateInput = {};
-    if (dto.brand !== undefined) data.brand = dto.brand.trim();
-    if (dto.model !== undefined) data.model = dto.model.trim();
-    if (dto.year !== undefined) data.year = dto.year;
-    if (dto.color !== undefined) data.color = dto.color;
-    if (dto.displacement !== undefined) data.displacement = dto.displacement;
-    if (dto.chassisNumber !== undefined) data.chassisNumber = dto.chassisNumber;
-    if (dto.engineNumber !== undefined) data.engineNumber = dto.engineNumber;
-    if (dto.supplierId !== undefined) {
-      data.supplier = dto.supplierId ? { connect: { id: dto.supplierId } } : { disconnect: true };
-    }
-    if (dto.entryDate !== undefined) data.entryDate = new Date(`${dto.entryDate}T00:00:00.000Z`);
-    if (dto.purchasePrice !== undefined) {
-      data.purchasePrice = dto.purchasePrice === null || dto.purchasePrice === '' ? null : new Prisma.Decimal(dto.purchasePrice);
-    }
-    if (dto.salePrice !== undefined) data.salePrice = new Prisma.Decimal(dto.salePrice);
-    if (dto.currency !== undefined) data.currency = dto.currency;
-    if (dto.notes !== undefined) data.notes = dto.notes;
-
-    let newPhotoPath: string | null = null;
-    if (dto.photoData !== undefined) {
-      newPhotoPath = dto.photoData ? await this.savePhoto(id, dto.photoData) : null;
-      data.photoPath = newPhotoPath;
-    }
-
-    let motorcycle;
     try {
-      motorcycle = await this.prisma.motorcycle.update({
-        where: { id },
-        data,
-        select: { ...MOTORCYCLE_SELECT, supplier: { select: { id: true, name: true } } },
+      const { motorcycle, oldPhotoPath } = await this.prisma.$transaction(async (tx) => {
+        const existing = await this.lockMotorcycle(tx, id);
+        if (existing.status === 'SOLD' || existing.status === 'INACTIVE') {
+          throw new BadRequestException('No se puede editar una moto vendida o archivada.');
+        }
+        if (dto.currency && dto.currency !== existing.currency && existing.purchasePrice !== null && dto.purchasePrice === undefined) {
+          throw new BadRequestException('Indicá el costo en la nueva moneda o dejalo como desconocido.');
+        }
+
+        const data: Prisma.MotorcycleUpdateInput = {};
+        if (dto.brand !== undefined) data.brand = dto.brand.trim();
+        if (dto.model !== undefined) data.model = dto.model.trim();
+        if (dto.year !== undefined) data.year = dto.year;
+        if (dto.color !== undefined) data.color = dto.color;
+        if (dto.displacement !== undefined) data.displacement = dto.displacement;
+        if (dto.chassisNumber !== undefined) data.chassisNumber = dto.chassisNumber;
+        if (dto.engineNumber !== undefined) data.engineNumber = dto.engineNumber;
+        if (dto.supplierId !== undefined) {
+          data.supplier = dto.supplierId ? { connect: { id: dto.supplierId } } : { disconnect: true };
+        }
+        if (dto.entryDate !== undefined) data.entryDate = new Date(`${dto.entryDate}T00:00:00.000Z`);
+        if (dto.purchasePrice !== undefined) {
+          data.purchasePrice = dto.purchasePrice === null || dto.purchasePrice === '' ? null : new Prisma.Decimal(dto.purchasePrice);
+        }
+        if (dto.salePrice !== undefined) data.salePrice = new Prisma.Decimal(dto.salePrice);
+        if (dto.currency !== undefined) data.currency = dto.currency;
+        if (dto.notes !== undefined) data.notes = dto.notes;
+        if (dto.photoData !== undefined) data.photoPath = newPhotoPath;
+
+        const motorcycle = await tx.motorcycle.update({
+          where: { id },
+          data,
+          select: { ...MOTORCYCLE_SELECT, supplier: { select: { id: true, name: true } } },
+        });
+        await this.audit.log({
+          actorUserId: actorId,
+          actorType: 'ADMIN_USER',
+          action: 'MOTORCYCLE_UPDATED',
+          entityType: 'Motorcycle',
+          entityId: id,
+          summary: `Datos y/o precios de referencia actualizados: ${motorcycle.brand} ${motorcycle.model} (${motorcycle.internalCode}).`,
+          before: { ...auditSnapshot(existing), hasPhoto: Boolean(existing.photoPath), photoChanged: false },
+          after: { ...auditSnapshot(motorcycle), hasPhoto: Boolean(motorcycle.photoPath), photoChanged: dto.photoData !== undefined },
+          ipAddress: ip,
+          userAgent: ua,
+        }, tx);
+        return { motorcycle, oldPhotoPath: existing.photoPath };
       });
+      if (dto.photoData !== undefined) await this.removePhoto(oldPhotoPath);
+      return serializeMotorcycle(motorcycle);
     } catch (e) {
-      if (newPhotoPath) await this.removePhoto(newPhotoPath);
+      await this.removePhoto(newPhotoPath);
       this.handleUniqueError(e);
     }
-    if (dto.photoData !== undefined && existing.photoPath) await this.removePhoto(existing.photoPath);
-
-    await this.audit.log({
-      actorUserId: actorId,
-      actorType: 'ADMIN_USER',
-      action: 'MOTORCYCLE_UPDATED',
-      entityType: 'Motorcycle',
-      entityId: id,
-      summary: `Datos y/o precios de referencia actualizados: ${motorcycle.brand} ${motorcycle.model} (${motorcycle.internalCode}).`,
-      before: {
-        brand: existing.brand,
-        model: existing.model,
-        year: existing.year,
-        color: existing.color,
-        displacement: existing.displacement,
-        chassisNumber: existing.chassisNumber,
-        engineNumber: existing.engineNumber,
-        supplierId: existing.supplierId,
-        entryDate: existing.entryDate.toISOString(),
-        purchasePrice: existing.purchasePrice?.toString() ?? null,
-        salePrice: existing.salePrice.toString(),
-        currency: existing.currency,
-        notes: existing.notes,
-        photoChanged: false,
-      },
-      after: {
-        brand: motorcycle.brand,
-        model: motorcycle.model,
-        year: motorcycle.year,
-        color: motorcycle.color,
-        displacement: motorcycle.displacement,
-        chassisNumber: motorcycle.chassisNumber,
-        engineNumber: motorcycle.engineNumber,
-        supplierId: motorcycle.supplierId,
-        entryDate: motorcycle.entryDate.toISOString(),
-        purchasePrice: motorcycle.purchasePrice?.toString() ?? null,
-        salePrice: motorcycle.salePrice.toString(),
-        currency: motorcycle.currency,
-        notes: motorcycle.notes,
-        photoChanged: dto.photoData !== undefined,
-      },
-      ipAddress: ip,
-      userAgent: ua,
-    });
-
-    return serializeMotorcycle(motorcycle);
   }
 
   async list(query: ListMotorcyclesQueryDto) {
@@ -390,12 +352,13 @@ export class MotorcyclesService {
     const [history, purchases, movements] = await Promise.all([
       this.prisma.auditLog.findMany({
         where: { entityType: 'Motorcycle', entityId: id },
-        orderBy: { createdAt: 'desc' },
-        take: 50,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: {
           id: true,
           action: true,
           summary: true,
+          before: true,
+          after: true,
           createdAt: true,
           actorUser: { select: { name: true } },
         },
@@ -403,28 +366,28 @@ export class MotorcyclesService {
       this.prisma.purchase.findMany({
         where: { motorcycleId: id },
         orderBy: { purchaseDate: 'desc' },
-      }).catch(() => [] as any[]),
+      }),
       this.prisma.financialMovement.findMany({
         where: { motorcycleId: id },
         orderBy: { occurredAt: 'desc' },
-      }).catch(() => [] as any[]),
+      }),
     ]);
 
-    // Ganancia bruta estimada sǭlo si se conoce el costo y ambas cifras estǭn en la misma moneda.
+    // Ganancia bruta estimada solo si se conoce el costo y ambas cifras estǭn en la misma moneda.
     const estimatedGrossProfit =
       motorcycle.purchasePrice !== null && motorcycle.currency
         ? {
             amount: Number(motorcycle.salePrice.minus(motorcycle.purchasePrice).toFixed(2)),
             currency: motorcycle.currency,
             comparable: true,
-            notes: 'Precio de referencia menos costo de adquisiciǭn conocido; sin gastos adicionales ni impuestos.',
+            notes: 'Precio de referencia menos costo de adquisición conocido; sin gastos adicionales ni impuestos.',
           }
         : null;
 
     return {
       motorcycle: serializeMotorcycle(motorcycle),
       estimatedGrossProfit,
-      additionalExpenses: [], // Se implementarǭ junto con compras/gastos en etapas posteriores.
+      additionalExpenses: [], // Se implementará junto con compras/gastos en etapas posteriores.
       purchases: purchases.map((p) => ({
         id: p.id,
         description: p.description,
@@ -447,111 +410,68 @@ export class MotorcyclesService {
         id: h.id,
         action: h.action,
         summary: h.summary,
+        before: h.before,
+        after: h.after,
         createdAt: h.createdAt,
         actorName: h.actorUser?.name ?? 'Sistema',
       })),
     };
   }
 
-  async reserve(id: string, actorId: string, ip?: string | null, ua?: string | null) {
-    const existing = await this.prisma.motorcycle.findUnique({ where: { id }, select: MOTORCYCLE_SELECT });
-    if (!existing) throw new NotFoundException('Moto no encontrada.');
-    if (existing.status !== 'AVAILABLE') {
-      throw new BadRequestException('Solo se puede reservar una moto disponible.');
-    }
-    const motorcycle = await this.prisma.motorcycle.update({
-      where: { id },
-      data: { status: 'RESERVED' },
-      select: { ...MOTORCYCLE_SELECT, supplier: { select: { id: true, name: true } } },
-    });
-    await this.audit.log({
-      actorUserId: actorId,
-      actorType: 'ADMIN_USER',
-      action: 'MOTORCYCLE_RESERVED',
-      entityType: 'Motorcycle',
-      entityId: id,
-      summary: `Moto reservada: ${motorcycle.brand} ${motorcycle.model} (${motorcycle.internalCode}).`,
-      before: { status: existing.status },
-      after: { status: motorcycle.status },
-      ipAddress: ip,
-      userAgent: ua,
-    });
-    return serializeMotorcycle(motorcycle);
+  private async lockMotorcycle(tx: Prisma.TransactionClient, id: string) {
+    await tx.$queryRaw`SELECT id FROM "Motorcycle" WHERE id = ${id}::uuid FOR UPDATE`;
+    const motorcycle = await tx.motorcycle.findUnique({ where: { id }, select: MOTORCYCLE_SELECT });
+    if (!motorcycle) throw new NotFoundException('Moto no encontrada.');
+    return motorcycle;
   }
 
-  async releaseReservation(id: string, actorId: string, ip?: string | null, ua?: string | null) {
-    const existing = await this.prisma.motorcycle.findUnique({ where: { id }, select: MOTORCYCLE_SELECT });
-    if (!existing) throw new NotFoundException('Moto no encontrada.');
-    if (existing.status !== 'RESERVED') {
-      throw new BadRequestException('La moto no se encuentra reservada.');
-    }
-    const motorcycle = await this.prisma.motorcycle.update({
-      where: { id },
-      data: { status: 'AVAILABLE' },
-      select: { ...MOTORCYCLE_SELECT, supplier: { select: { id: true, name: true } } },
+  private async transition(
+    id: string, actorId: string, ip: string | null | undefined, ua: string | null | undefined,
+    allowed: MotorcycleStatus[], status: MotorcycleStatus, action: AuditAction, label: string, error: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await this.lockMotorcycle(tx, id);
+      if (!allowed.includes(existing.status)) throw new BadRequestException(error);
+      const archivedAt = status === 'INACTIVE' ? new Date() : null;
+      const motorcycle = await tx.motorcycle.update({
+        where: { id },
+        data: { status, archivedAt },
+        select: { ...MOTORCYCLE_SELECT, supplier: { select: { id: true, name: true } } },
+      });
+      await this.audit.log({
+        actorUserId: actorId,
+        actorType: 'ADMIN_USER',
+        action,
+        entityType: 'Motorcycle',
+        entityId: id,
+        summary: `${label}: ${motorcycle.brand} ${motorcycle.model} (${motorcycle.internalCode}).`,
+        before: { status: existing.status, archivedAt: existing.archivedAt?.toISOString() ?? null },
+        after: { status, archivedAt: archivedAt?.toISOString() ?? null },
+        ipAddress: ip,
+        userAgent: ua,
+      }, tx);
+      return serializeMotorcycle(motorcycle);
     });
-    await this.audit.log({
-      actorUserId: actorId,
-      actorType: 'ADMIN_USER',
-      action: 'MOTORCYCLE_RESERVATION_RELEASED',
-      entityType: 'Motorcycle',
-      entityId: id,
-      summary: `Reserva liberada: ${motorcycle.brand} ${motorcycle.model} (${motorcycle.internalCode}).`,
-      before: { status: existing.status },
-      after: { status: motorcycle.status },
-      ipAddress: ip,
-      userAgent: ua,
-    });
-    return serializeMotorcycle(motorcycle);
+  }
+
+  reserve(id: string, actorId: string, ip?: string | null, ua?: string | null) {
+    return this.transition(id, actorId, ip, ua, ['AVAILABLE'], 'RESERVED',
+      'MOTORCYCLE_RESERVED', 'Moto reservada', 'Solo se puede reservar una moto disponible.');
+  }
+
+  releaseReservation(id: string, actorId: string, ip?: string | null, ua?: string | null) {
+    return this.transition(id, actorId, ip, ua, ['RESERVED'], 'AVAILABLE',
+      'MOTORCYCLE_RESERVATION_RELEASED', 'Reserva liberada', 'La moto no se encuentra reservada.');
   }
 
   async archive(id: string, actorId: string, ip?: string | null, ua?: string | null) {
-    const existing = await this.prisma.motorcycle.findUnique({ where: { id }, select: MOTORCYCLE_SELECT });
-    if (!existing) throw new NotFoundException('Moto no encontrada.');
-    if (existing.status === 'INACTIVE') throw new BadRequestException('La moto ya se encuentra archivada.');
-    if (existing.status === 'SOLD') throw new BadRequestException('No se puede archivar una moto vendida; su historial comercial debe conservarse.');
-    const now = new Date();
-    const motorcycle = await this.prisma.motorcycle.update({
-      where: { id },
-      data: { status: 'INACTIVE', archivedAt: now },
-      select: { ...MOTORCYCLE_SELECT, supplier: { select: { id: true, name: true } } },
-    });
-    await this.audit.log({
-      actorUserId: actorId,
-      actorType: 'ADMIN_USER',
-      action: 'MOTORCYCLE_ARCHIVED',
-      entityType: 'Motorcycle',
-      entityId: id,
-      summary: `Moto archivada sin perder historial: ${motorcycle.brand} ${motorcycle.model} (${motorcycle.internalCode}).`,
-      before: { status: existing.status },
-      after: { status: 'INACTIVE', archivedAt: now.toISOString() },
-      ipAddress: ip,
-      userAgent: ua,
-    });
+    await this.transition(id, actorId, ip, ua, ['AVAILABLE', 'RESERVED'], 'INACTIVE',
+      'MOTORCYCLE_ARCHIVED', 'Moto archivada', 'Solo se pueden archivar motos disponibles o reservadas.');
     return { ok: true, status: 'INACTIVE' };
   }
 
-  async restore(id: string, actorId: string, ip?: string | null, ua?: string | null) {
-    const existing = await this.prisma.motorcycle.findUnique({ where: { id }, select: MOTORCYCLE_SELECT });
-    if (!existing) throw new NotFoundException('Moto no encontrada.');
-    if (existing.status !== 'INACTIVE') throw new BadRequestException('La moto no se encuentra archivada.');
-    const motorcycle = await this.prisma.motorcycle.update({
-      where: { id },
-      data: { status: 'AVAILABLE', archivedAt: null },
-      select: { ...MOTORCYCLE_SELECT, supplier: { select: { id: true, name: true } } },
-    });
-    await this.audit.log({
-      actorUserId: actorId,
-      actorType: 'ADMIN_USER',
-      action: 'MOTORCYCLE_REACTIVATED',
-      entityType: 'Motorcycle',
-      entityId: id,
-      summary: `Moto reactivada: ${motorcycle.brand} ${motorcycle.model} (${motorcycle.internalCode}).`,
-      before: { status: existing.status },
-      after: { status: 'AVAILABLE' },
-      ipAddress: ip,
-      userAgent: ua,
-    });
-    return serializeMotorcycle(motorcycle);
+  restore(id: string, actorId: string, ip?: string | null, ua?: string | null) {
+    return this.transition(id, actorId, ip, ua, ['INACTIVE'], 'AVAILABLE',
+      'MOTORCYCLE_REACTIVATED', 'Moto reactivada', 'La moto no se encuentra archivada.');
   }
 }

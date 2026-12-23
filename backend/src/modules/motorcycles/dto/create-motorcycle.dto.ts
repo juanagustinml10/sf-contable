@@ -11,7 +11,6 @@ import {
   MaxLength,
   Min,
   MinLength,
-  ValidateIf,
 } from 'class-validator';
 
 function trimOrNull({ value }: { value: unknown }) {
@@ -22,8 +21,9 @@ function trimOrNull({ value }: { value: unknown }) {
 }
 
 function normalizePrice({ value }: { value: unknown }) {
-  if (value === null || value === undefined || value === '') return value === '' ? null : value;
-  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : String(value);
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string' && !value.trim()) return null;
+  if (typeof value === 'number') return String(value);
   return typeof value === 'string' ? value.trim() : value;
 }
 
@@ -46,7 +46,6 @@ export class CreateMotorcycleDto {
 
   @IsOptional()
   @Transform(emptyToUndefined)
-  @Transform(({ value }) => (value === null ? null : value))
   @IsInt({ message: 'El año debe ser un número entero.' })
   @Min(1900)
   @Max(2100)
@@ -73,18 +72,15 @@ export class CreateMotorcycleDto {
   engineNumber?: string | null;
 
   @IsOptional()
-  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsUUID('4', { message: 'Seleccioná un proveedor válido.' })
   supplierId?: string | null;
 
-  @IsOptional()
-  @Transform(emptyToUndefined)
-  @IsDateString({}, { message: 'La fecha de ingreso debe tener formato válido.' })
-  entryDate?: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Usá el formato AAAA-MM-DD para la fecha de ingreso.' })
+  @IsDateString({ strict: true }, { message: 'La fecha de ingreso debe ser válida.' })
+  entryDate!: string;
 
   @IsOptional()
   @Transform(normalizePrice)
-  @ValidateIf((_, v) => v !== null && v !== undefined)
   @Matches(/^\d{1,12}(\.\d{1,2})?$/, { message: 'El precio de compra debe ser un importe válido (hasta 2 decimales).' })
   purchasePrice?: string | null;
 
@@ -97,7 +93,7 @@ export class CreateMotorcycleDto {
   currency!: 'ARS' | 'USD';
 
   @IsOptional()
-  @MaxLength(2000000, { message: 'La fotografía es demasiado grande.' })
+  @MaxLength(2796230, { message: 'La fotografía es demasiado grande.' })
   @Matches(/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$/, {
     message: 'La fotografía debe ser una imagen JPG, PNG o WebP.',
   })

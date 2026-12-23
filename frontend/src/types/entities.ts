@@ -156,6 +156,8 @@ export type MotorcycleDetailResponse = {
   }>;
   saleRelationReady: boolean;
   history: Array<{
+    before: Record<string, string | number | boolean | null> | null;
+    after: Record<string, string | number | boolean | null> | null;
     id: string;
     action: string;
     summary: string;

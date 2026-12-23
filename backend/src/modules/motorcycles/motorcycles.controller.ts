@@ -5,6 +5,7 @@ import {
   HttpCode,
   Param,
   Patch,
+  ParseUUIDPipe,
   Post,
   Query,
   Req,
@@ -41,21 +42,21 @@ export class MotorcyclesController {
 
   @Get(':id/photo')
   @RequirePermissions('motorcycles.read')
-  async getPhoto(@Param('id') id: string, @Res() res: Response) {
+  async getPhoto(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
     const { buffer, mime } = await this.motorcyclesService.getPhoto(id);
-    res.status(200).set({ 'Content-Type': mime, 'Cache-Control': 'private, no-store' }).end(buffer);
+    res.status(200).set({ 'Content-Type': mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }).end(buffer);
   }
 
   @Get(':id')
   @RequirePermissions('motorcycles.read')
-  getById(@Param('id') id: string) {
+  getById(@Param('id', ParseUUIDPipe) id: string) {
     return this.motorcyclesService.getById(id);
   }
 
   @Patch(':id')
   @RequirePermissions('motorcycles.write')
   update(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateMotorcycleDto,
     @CurrentAdmin() admin: AdminAuthUser,
     @Req() req: Request,
@@ -66,28 +67,28 @@ export class MotorcyclesController {
   @Post(':id/reserve')
   @HttpCode(200)
   @RequirePermissions('motorcycles.write')
-  reserve(@Param('id') id: string, @CurrentAdmin() admin: AdminAuthUser, @Req() req: Request) {
+  reserve(@Param('id', ParseUUIDPipe) id: string, @CurrentAdmin() admin: AdminAuthUser, @Req() req: Request) {
     return this.motorcyclesService.reserve(id, admin.id, req.ip, req.header('user-agent'));
   }
 
   @Post(':id/release-reservation')
   @HttpCode(200)
   @RequirePermissions('motorcycles.write')
-  releaseReservation(@Param('id') id: string, @CurrentAdmin() admin: AdminAuthUser, @Req() req: Request) {
+  releaseReservation(@Param('id', ParseUUIDPipe) id: string, @CurrentAdmin() admin: AdminAuthUser, @Req() req: Request) {
     return this.motorcyclesService.releaseReservation(id, admin.id, req.ip, req.header('user-agent'));
   }
 
   @Post(':id/archive')
   @HttpCode(200)
   @RequirePermissions('motorcycles.write')
-  archive(@Param('id') id: string, @CurrentAdmin() admin: AdminAuthUser, @Req() req: Request) {
+  archive(@Param('id', ParseUUIDPipe) id: string, @CurrentAdmin() admin: AdminAuthUser, @Req() req: Request) {
     return this.motorcyclesService.archive(id, admin.id, req.ip, req.header('user-agent'));
   }
 
   @Post(':id/restore')
   @HttpCode(200)
   @RequirePermissions('motorcycles.write')
-  restore(@Param('id') id: string, @CurrentAdmin() admin: AdminAuthUser, @Req() req: Request) {
+  restore(@Param('id', ParseUUIDPipe) id: string, @CurrentAdmin() admin: AdminAuthUser, @Req() req: Request) {
     return this.motorcyclesService.restore(id, admin.id, req.ip, req.header('user-agent'));
   }
 }

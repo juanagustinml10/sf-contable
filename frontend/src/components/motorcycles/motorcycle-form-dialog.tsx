@@ -14,6 +14,17 @@ import { StatusMessage } from "@/components/shared/status-message";
 import { apiFetch } from "@/lib/api";
 import type { MotorcycleRow, SupplierRow } from "@/types/entities";
 
+export async function loadMotorcycleSuppliers(): Promise<SupplierRow[]> {
+  const suppliers: SupplierRow[] = [];
+  for (let page = 1; ; page++) {
+    const result = await apiFetch<{ items: SupplierRow[]; totalPages: number }>(
+      `/suppliers?status=ALL&limit=50&page=${page}`,
+    );
+    suppliers.push(...result.items);
+    if (page >= result.totalPages) return suppliers;
+  }
+}
+
 type FormValues = {
   brand: string;
   model: string;
@@ -145,7 +156,7 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
         notes: form.notes || null,
       };
       if (form.photoData !== null) payload.photoData = form.photoData;
-      else if (isEdit && !form.keepPhoto) payload.photoData = null;
+      else if (motorcycle?.hasPhoto && !form.keepPhoto) payload.photoData = null;
 
       const result = isEdit
         ? await apiFetch<MotorcycleRow>(`/motorcycles/${motorcycle!.id}`, {
@@ -220,7 +231,10 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
               <select
                 id="moto-currency"
                 value={form.currency}
-                onChange={(e) => update("currency", e.target.value as "ARS" | "USD")}
+                onChange={(e) => {
+                  const currency = e.target.value as "ARS" | "USD";
+                  setForm((prev) => ({ ...prev, currency, purchasePrice: "", salePrice: "" }));
+                }}
                 className="h-10 w-full rounded-lg border border-surface-border bg-white px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand/20"
               >
                 <option value="ARS">ARS</option>
@@ -249,6 +263,9 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
                 className="h-10 w-full rounded-lg border border-surface-border bg-white px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand/20"
               >
                 <option value="">Sin proveedor asignado</option>
+                {motorcycle?.supplier && !suppliers.some((s) => s.isActive && s.id === motorcycle.supplierId) && (
+                  <option value={motorcycle.supplier.id}>{motorcycle.supplier.name}</option>
+                )}
                 {suppliers.filter((s) => s.isActive).map((s) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
@@ -258,6 +275,7 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
 
           <button
             type="button"
+            aria-expanded={showOptional}
             onClick={() => setShowOptional((v) => !v)}
             className="flex w-full items-center justify-between rounded-lg border border-surface-border bg-surface-alt px-4 py-2.5 text-sm font-medium text-ink"
           >

@@ -23,7 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { StatusMessage } from "@/components/shared/status-message";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Pagination } from "@/components/shared/pagination";
-import { MotorcycleFormDialog } from "@/components/motorcycles/motorcycle-form-dialog";
+import { MotorcycleFormDialog, loadMotorcycleSuppliers } from "@/components/motorcycles/motorcycle-form-dialog";
 import { apiFetch } from "@/lib/api";
 import { useAdminAuth } from "@/components/auth/auth-provider";
 import { formatDate, formatMoney } from "@/lib/utils";
@@ -98,8 +98,8 @@ export default function MotosPage() {
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
-    apiFetch<{ items: SupplierRow[] }>("/suppliers?limit=50")
-      .then((r) => setSuppliers(r.items))
+    loadMotorcycleSuppliers()
+      .then(setSuppliers)
       .catch(() => setSuppliers([]));
   }, []);
 
@@ -191,7 +191,7 @@ export default function MotosPage() {
               <div className="mt-1 space-y-0.5">
                 {stats.knownCapitalByCurrency.map((c) => (
                   <p key={c.currency} className="text-lg font-semibold text-ink">
-                    {formatMoney(c.amount, c.currency)}
+                    {formatMoney(c.amount, c.currency, 2)}
                   </p>
                 ))}
               </div>
@@ -307,7 +307,7 @@ export default function MotosPage() {
                     </div>
                     <div className="mt-3 flex items-center justify-between text-sm">
                       <span className="text-ink-muted">Precio referencia</span>
-                      <span className="font-semibold text-ink">{formatMoney(m.salePrice, m.currency)}</span>
+                      <span className="font-semibold text-ink">{formatMoney(m.salePrice, m.currency, 2)}</span>
                     </div>
                     <p className="mt-1 text-xs text-ink-subtle">
                       Ingreso {formatDate(m.entryDate)}{m.supplier ? ` · ${m.supplier.name}` : ""}
@@ -382,10 +382,10 @@ export default function MotosPage() {
                           {m.purchasePrice === null ? (
                             <Badge variant="warning">Desconocido</Badge>
                           ) : (
-                            <span className="text-ink-muted">{formatMoney(m.purchasePrice, m.currency)}</span>
+                            <span className="text-ink-muted">{formatMoney(m.purchasePrice, m.currency, 2)}</span>
                           )}
                         </td>
-                        <td className="py-3 pr-4 font-semibold text-ink whitespace-nowrap">{formatMoney(m.salePrice, m.currency)}</td>
+                        <td className="py-3 pr-4 font-semibold text-ink whitespace-nowrap">{formatMoney(m.salePrice, m.currency, 2)}</td>
                         <td className="py-3 pr-4">{statusBadge(m.status)}</td>
                         <td className="py-3">
                           <div className="flex justify-end gap-1.5">

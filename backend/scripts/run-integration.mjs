@@ -8,6 +8,8 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
@@ -20,6 +22,7 @@ const TEST_ADMIN_EMAIL = 'test-admin@sfmotos.local';
 const TEST_ADMIN_PASSWORD = 'TestAdminOnly123!';
 const TEST_PEPPER = randomBytes(32).toString('hex');
 const RUN_ID = `${Date.now()}-${randomBytes(4).toString('hex')}`;
+const photoDirectory = await mkdtemp(resolve(tmpdir(), 'sf-motos-test-'));
 
 function loadEnv(filePath) {
   const result = {};
@@ -55,6 +58,7 @@ const baseEnv = {
   BOOTSTRAP_ADMIN_EMAIL: TEST_ADMIN_EMAIL,
   BOOTSTRAP_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
   RATE_LIMIT_NAMESPACE: `test-${RUN_ID}`,
+  MOTORCYCLE_PHOTO_DIR: photoDirectory,
 };
 
 function runCommand(command, args) {
@@ -164,10 +168,11 @@ try {
   await runSuite('etapa4.integration.mjs', `etapa4-${RUN_ID}`);
   console.log('\nTodas las suites de integración pasaron contra la base de pruebas aislada.');
 } catch (e) {
-  console.error('\nFallo la ejecución de pruebas de integración.');
+  console.error('\nFalló la ejecución de pruebas de integración.', e.message);
   process.exitCode = 1;
 } finally {
   // Cerrar conexiones de la BD de pruebas antes de abandonar el proceso si hiciera falta.
   const cleanup = new PrismaClient({ datasources: { db: { url: TEST_DATABASE_URL } } });
   await cleanup.$disconnect().catch(() => {});
+  await rm(photoDirectory, { recursive: true, force: true });
 }

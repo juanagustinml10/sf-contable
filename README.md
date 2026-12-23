@@ -14,7 +14,7 @@ Los módulos operativos financieros (ventas, financiaciones, cuotas, cobranzas, 
 - **Frontend:** Next.js 15, React 19, TypeScript, Tailwind CSS, shadcn/ui (patrón de componentes), Recharts, Lucide React.
 - **Backend:** NestJS 10, TypeScript.
 - **Base de datos:** PostgreSQL 18 (independiente, `sf_motos_intelligence`).
-- **ORM / migraciones:** Prisma 6 (`20261222175506_etapa2_base`, `20261223000100_etapa3_gestion`, `20261223000200_etapa4_motos`).
+- **ORM / migraciones:** Prisma 6 (`20261222175506_etapa2_base`, `20261223000100_etapa3_gestion`, `20261223000200_etapa4_motos`, `20261223000300_etapa4_integridad`).
 - **Seguridad:** bcryptjs (12 rounds), cookies HttpOnly + SameSite, CSRF, HMAC-SHA256 para códigos de portal, SHA-256 para tokens de sesión, fotografías validadas y servidas con autorización.
 
 ## Estructura del proyecto
@@ -50,7 +50,7 @@ SF CONTABLE/
 │   │   ├── app.module.ts
 │   │   └── main.ts
 │   ├── scripts/              # Harness aislado de pruebas de integración
-│   ├── test/                 # Suites de integración reales (Etapa 2 y Etapa 3)
+│   ├── test/                 # Suites de integración reales (Etapa 2, Etapa 3 y Etapa 4)
 │   ├── .env.example
 │   └── package.json
 ├── docs/
@@ -153,11 +153,11 @@ npm run start:dev      # desarrollo (watch)
 npm run build          # compilar
 npm run start:prod     # ejecutar dist
 npm run prisma:seed    # seed idempotente
-npm test               # harness aislado: crea BD de pruebas, levanta backend propio y corre Etapa 2 + Etapa 3
+npm test               # harness aislado: crea BD de pruebas, levanta backend propio y corre las tres suites
 npm run test:direct    # ejecuta suites contra un backend ya activo (TEST_API_BASE)
 ```
 
-> `npm test` usa la base separada `sf_motos_intelligence_test` (la recrea en cada corrida), credenciales y pepper de prueba, y reinicia el backend con un `RATE_LIMIT_NAMESPACE` distinto por suite. Nunca modifica la base operativa ni debilita el límite real de 10 intentos / 15 min por IP. La prueba 11 de Etapa 2 agota deliberadamente ese límite dentro de su proceso aislado. Ejecuta 36 pruebas: 12 de Etapa 2, 12 de Etapa 3 y 12 de Etapa 4.
+> `npm test` usa la base separada `sf_motos_intelligence_test` (la recrea en cada corrida), credenciales y pepper de prueba, y reinicia el backend con un `RATE_LIMIT_NAMESPACE` distinto por suite. Nunca modifica la base operativa ni debilita el límite real de 10 intentos / 15 min por IP. La prueba 11 de Etapa 2 agota deliberadamente ese límite dentro de su proceso aislado. Ejecuta 39 pruebas (12 de Etapa 2, 12 de Etapa 3 y 15 de Etapa 4). Las fotografías de prueba se guardan en una carpeta temporal independiente.
 
 ## Endpoints disponibles (Etapas 2, 3 y 4)
 
@@ -190,11 +190,11 @@ npm run test:direct    # ejecuta suites contra un backend ya activo (TEST_API_BA
 | POST | `/api/client-auth/logout` | Cierre de sesión cliente | sesión cliente + CSRF |
 | GET | `/api/client-auth/me` | Datos personales reales del cliente autenticado | sesión cliente |
 | GET | `/api/client-auth/summary` | Secciones de operaciones/cuotas/pagos/deudas del cliente autenticado (vacías hasta etapas financieras) | sesión cliente |
-| GET | `/api/motorcycles` | Listar/buscar/filtrar/paginar motos (`q`, `status`, `supplierId`, `page`, `limit`) + indicadores | `motorcycles.read` |
+| GET | `/api/motorcycles` | Listar/buscar/filtrar/paginar motos (`q`, `status`, `supplierId`, `page`, `limit`) e indicadores globales | `motorcycles.read` |
 | POST | `/api/motorcycles` | Ingresar unidad individual (código interno automático; sin movimientos financieros) | `motorcycles.write` |
-| GET | `/api/motorcycles/:id` | Ficha: datos, costos, ganancia bruta estimada si es comparable, relaciones e historial | `motorcycles.read` |
+| GET | `/api/motorcycles/:id` | Ficha: datos, costos, ganancia bruta estimada si es comparable, relaciones e historial con valores anteriores y nuevos | `motorcycles.read` |
 | PATCH | `/api/motorcycles/:id` | Editar datos y precios de referencia (nunca estado `SOLD`) | `motorcycles.write` |
-| GET | `/api/motorcycles/:id/photo` | Fotografía protegida (JPG/PNG/WebP, máx. 2 MB) | `motorcycles.read` |
+| GET | `/api/motorcycles/:id/photo` | Fotografía protegida (JPG/PNG/WebP, máx. 2 MiB) | `motorcycles.read` |
 | POST | `/api/motorcycles/:id/reserve` | Reservar unidad disponible | `motorcycles.write` |
 | POST | `/api/motorcycles/:id/release-reservation` | Liberar reserva | `motorcycles.write` |
 | POST | `/api/motorcycles/:id/archive` | Archivar sin perder historial | `motorcycles.write` |
@@ -204,8 +204,8 @@ Todos los endpoints administrativos de escritura exigen CSRF (`x-csrf-token`) ad
 
 ## Roles y permisos
 
-- **ADMIN:** acceso completo (todos los permisos, incluidos `suppliers.read` y `suppliers.write`).
-- **EMPLEADO:** `dashboard.read`, `clients.*`, `suppliers.read`, `suppliers.write`, `sales.*`, `finance.*`.
+- **ADMIN:** acceso completo, incluido el catálogo interno.
+- **EMPLEADO:** `dashboard.read`, `clients.*`, `suppliers.read`, `suppliers.write`, `motorcycles.read`, `motorcycles.write`, `sales.*`, `finance.*`.
 - **CONSULTA:** solo lectura (`dashboard.read`, `clients.read`, `suppliers.read`, `motorcycles.read`, `sales.read`, `finance.read`).
 
 Los permisos se validan en el backend en cada endpoint (`AdminSessionGuard` + `CsrfGuard` + `PermissionsGuard`). El frontend filtra navegación y acciones para evitar accesos innecesarios, pero no es la única barrera. Se impide desactivar o quitar el rol al último administrador activo.

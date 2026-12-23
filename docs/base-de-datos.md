@@ -29,12 +29,15 @@
   - El archivado marca `status = INACTIVE`, registra `archivedAt`, revoca el código y cierra sesiones sin borrar historial.
 
 ### Catálogo interno de motos (Etapa 4)
+
+La migración `20261223000300_etapa4_integridad` agrega una secuencia para el código interno `MOT-`, inicializada a partir del mayor código existente. Los índices únicos de chasis y motor ignoran mayúsculas y espacios en los extremos, conservando los valores originales. Si otra instalación ya contiene duplicados con ese criterio, deben conciliarse antes de aplicar la migración. Las escrituras del catálogo y su auditoría quedan en la misma transacción.
+
 - **Motorcycle**: una fila por unidad individual. `internalCode` único generado automáticamente (`MOT-00001`), marca/modelo obligatorios, año/color/cilindrada/placa/chasis/motor opcionales (chasis, motor y placa únicos cuando se registran), `condition`, `status` (`AVAILABLE`, `RESERVED`, `SOLD`, `INACTIVE`), `purchasePrice` opcional (`null` = costo desconocido, nunca asumido como cero), `salePrice` de referencia obligatorio, `currency` (`ARS`/`USD`), `entryDate`, `supplierId` opcional, `photoPath`, `notes` y `archivedAt`.
   - El estado `SOLD` no se fija manualmente: se reserva para una futura venta confirmada; `Sale.motorcycleId` es único para impedir ventas duplicadas.
   - `Sale` conserva `listPrice` (precio de catálogo al momento de la venta) y `finalPrice` (precio acordado), independientes del precio de referencia actual.
   - El ingreso/edición de motos no crea `Purchase`, `AccountPayable` ni `FinancialMovement`; `Purchase` y `FinancialMovement.motorcycleId` quedan preparados para compras pagadas, parciales, a crédito y stock inicial en etapas posteriores.
   - Las fotografías se guardan fuera de `public/` (`backend/storage/motorcycles`) y se sirven únicamente por `GET /api/motorcycles/:id/photo` con sesión admin y permiso `motorcycles.read`.
-- **Purchase**: compras a proveedor y/o unidad, monto y moneda original.
+- **Purchase**: compras a proveedor y/o unidad, monto y moneda original. `funding` y `initialPaidAmount` son opcionales para conservar registros previos. Admiten pago total, parcial, crédito y stock inicial. Para una compra parcial, el saldo inicial será `totalAmount - initialPaidAmount`. El stock inicial se registra sin importe pagado por el sistema.
 - **Sale**: `saleNumber`, cliente + moto (única), `listPrice`, `finalPrice`, `downPayment`, `financedAmount`, `installmentsCount`, `type`, `status`, moneda, usuario creador.
 - **SaleInstallment**: número, vencimiento, monto, `paidAmount`, `surchargeAmount` (configurable), `totalAmount`, moneda, `status`.
 - **Payment**: recibo, método, monto/moneda, `idempotencyKey` única, usuario registrador.
@@ -42,7 +45,7 @@
 
 ### Proveedores y finanzas
 - **Supplier** (Etapa 3): `name` (razón social), `cuit` opcional y único cuando se informa, `phone`, `address`, `email`, `contactName`, `notes`, `isActive` y `archivedAt`. El archivado conserva todo el historial.
-- **AccountPayable** (estructura lista para la Etapa 4): deuda con pagos parciales y estados; la ficha del proveedor ya lee compras y cuentas por pagar reales si existieran, sin lógica financiera operativa todavía.
+- **AccountPayable** (estructura prevista para la integración financiera): deuda con pagos parciales y estados; la ficha del proveedor ya lee compras y cuentas por pagar reales si existieran, sin lógica financiera operativa todavía.
 - **FinancialAccount**: `CASH`/`BANK`/`WALLET`, moneda, `initialBalance`, activo.
 - **FinancialMovement**: libro de movimientos con `type`, `direction`, `status`, monto/moneda, cuenta, `idempotencyKey` única, `reversalOfId` único para reversiones y vínculos opcionales a `sale`, `payment`, `payable`, `motorcycle`, `exchange`, `check`.
 - **Receipt**: comprobantes (número único, tipo, entidad, monto/moneda, archivo).

@@ -22,7 +22,8 @@ function trimOrNull({ value }: { value: unknown }) {
 }
 
 function normalizePrice({ value }: { value: unknown }) {
-  if (value === null || value === undefined || value === '') return value;
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string' && !value.trim()) return null;
   if (typeof value === 'number') return String(value);
   return typeof value === 'string' ? value.trim() : value;
 }
@@ -32,14 +33,14 @@ function emptyToUndefined({ value }: { value: unknown }) {
 }
 
 export class UpdateMotorcycleDto {
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MinLength(2)
   @MaxLength(80)
   @Transform(trimOrNull)
   brand?: string;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MinLength(1)
   @MaxLength(80)
@@ -48,7 +49,6 @@ export class UpdateMotorcycleDto {
 
   @IsOptional()
   @Transform(emptyToUndefined)
-  @Transform(({ value }) => (value === null ? null : value))
   @IsInt({ message: 'El año debe ser un número entero.' })
   @Min(1900)
   @Max(2100)
@@ -75,33 +75,30 @@ export class UpdateMotorcycleDto {
   engineNumber?: string | null;
 
   @IsOptional()
-  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsUUID('4', { message: 'Seleccioná un proveedor válido.' })
   supplierId?: string | null;
 
-  @IsOptional()
-  @Transform(emptyToUndefined)
-  @IsDateString({}, { message: 'La fecha de ingreso debe tener formato válido.' })
+  @ValidateIf((_, value) => value !== undefined)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Usá el formato AAAA-MM-DD para la fecha de ingreso.' })
+  @IsDateString({ strict: true }, { message: 'La fecha de ingreso debe ser válida.' })
   entryDate?: string;
 
   @IsOptional()
   @Transform(normalizePrice)
-  @ValidateIf((_, v) => v !== null && v !== undefined && v !== '')
   @Matches(/^\d{1,12}(\.\d{1,2})?$/, { message: 'El precio de compra debe ser un importe válido (hasta 2 decimales).' })
   purchasePrice?: string | null;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(normalizePrice)
   @Matches(/^(?!0+(\.0{1,2})?$)\d{1,12}(\.\d{1,2})?$/, { message: 'El precio de venta de referencia debe ser mayor que cero (hasta 2 decimales).' })
   salePrice?: string;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsIn(['ARS', 'USD'], { message: 'La moneda debe ser ARS o USD.' })
   currency?: 'ARS' | 'USD';
 
   @IsOptional()
-  @ValidateIf((_, v) => v !== null && v !== undefined)
-  @MaxLength(2000000, { message: 'La fotografía es demasiado grande.' })
+  @MaxLength(2796230, { message: 'La fotografía es demasiado grande.' })
   @Matches(/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$/, {
     message: 'La fotografía debe ser una imagen JPG, PNG o WebP.',
   })

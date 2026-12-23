@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatusMessage } from "@/components/shared/status-message";
 import { EmptyState } from "@/components/shared/empty-state";
-import { MotorcycleFormDialog } from "@/components/motorcycles/motorcycle-form-dialog";
+import { MotorcycleFormDialog, loadMotorcycleSuppliers } from "@/components/motorcycles/motorcycle-form-dialog";
 import { apiFetch } from "@/lib/api";
 import { useAdminAuth } from "@/components/auth/auth-provider";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/utils";
@@ -46,6 +46,34 @@ function actionLabel(action: string) {
     MOTORCYCLE_REACTIVATED: "Reactivada",
   };
   return map[action] ?? action;
+}
+
+const historyFields = {
+  brand: "Marca",
+  model: "Modelo",
+  year: "Año",
+  color: "Color",
+  displacement: "Cilindrada",
+  chassisNumber: "Chasis",
+  engineNumber: "Motor",
+  entryDate: "Fecha de ingreso",
+  purchasePrice: "Costo de adquisición",
+  salePrice: "Precio de referencia",
+  currency: "Moneda",
+  notes: "Observaciones",
+};
+
+function historyChanges({ before, after }: MotorcycleDetailResponse["history"][number]) {
+  if (!before || !after) return [];
+  const changed = Object.entries(historyFields)
+    .filter(([field]) => before[field] !== after[field])
+    .map(([field, label]) => ({
+      label,
+      value: `${before[field] ?? "Sin dato"} → ${after[field] ?? "Sin dato"}`,
+    }));
+  if (before.supplierId !== after.supplierId) changed.push({ label: "Proveedor", value: "Actualizado" });
+  if (after.photoChanged) changed.push({ label: "Fotografía", value: "Actualizada" });
+  return changed;
 }
 
 export default function MotorcycleDetailPage() {
@@ -76,8 +104,8 @@ export default function MotorcycleDetailPage() {
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
-    apiFetch<{ items: SupplierRow[] }>("/suppliers?limit=50")
-      .then((r) => setSuppliers(r.items))
+    loadMotorcycleSuppliers()
+      .then(setSuppliers)
       .catch(() => setSuppliers([]));
   }, []);
 
@@ -191,7 +219,7 @@ export default function MotorcycleDetailPage() {
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-ink-muted">Precio de venta de referencia</p>
-            <p className="mt-1 text-xl font-semibold text-ink">{formatMoney(m.salePrice, m.currency)}</p>
+            <p className="mt-1 text-xl font-semibold text-ink">{formatMoney(m.salePrice, m.currency, 2)}</p>
             <p className="mt-1 text-[11px] text-ink-subtle">Puede ajustarse en una venta futura sin cambiar este valor.</p>
           </CardContent>
         </Card>
@@ -204,7 +232,7 @@ export default function MotorcycleDetailPage() {
                 <p className="mt-1 text-[11px] text-ink-subtle">No se asume costo cero.</p>
               </>
             ) : (
-              <p className="mt-1 text-xl font-semibold text-ink">{formatMoney(m.purchasePrice, m.currency)}</p>
+              <p className="mt-1 text-xl font-semibold text-ink">{formatMoney(m.purchasePrice, m.currency, 2)}</p>
             )}
           </CardContent>
         </Card>
@@ -214,7 +242,7 @@ export default function MotorcycleDetailPage() {
             {estimatedGrossProfit ? (
               <>
                 <p className={`mt-1 text-xl font-semibold ${estimatedGrossProfit.amount >= 0 ? "text-emerald-700" : "text-red-700"}`}>
-                  {formatMoney(estimatedGrossProfit.amount, estimatedGrossProfit.currency)}
+                  {formatMoney(estimatedGrossProfit.amount, estimatedGrossProfit.currency, 2)}
                 </p>
                 <p className="mt-1 text-[11px] text-ink-subtle">{estimatedGrossProfit.notes}</p>
               </>
@@ -261,8 +289,8 @@ export default function MotorcycleDetailPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="text-xs text-ink-muted">Precio de compra</dt><dd className="text-ink">{m.purchasePrice === null ? "Desconocido" : formatMoney(m.purchasePrice, m.currency)}</dd></div>
-              <div><dt className="text-xs text-ink-muted">Precio de venta de referencia</dt><dd className="font-medium text-ink">{formatMoney(m.salePrice, m.currency)}</dd></div>
+              <div><dt className="text-xs text-ink-muted">Precio de compra</dt><dd className="text-ink">{m.purchasePrice === null ? "Desconocido" : formatMoney(m.purchasePrice, m.currency, 2)}</dd></div>
+              <div><dt className="text-xs text-ink-muted">Precio de venta de referencia</dt><dd className="font-medium text-ink">{formatMoney(m.salePrice, m.currency, 2)}</dd></div>
               <div><dt className="text-xs text-ink-muted">Moneda</dt><dd className="text-ink">{m.currency}</dd></div>
               <div><dt className="text-xs text-ink-muted">Gastos adicionales registrados</dt><dd className="text-ink">{detail.additionalExpenses.length === 0 ? "Sin gastos registrados (se habilitarán en etapas posteriores)" : `${detail.additionalExpenses.length} registro(s)`}</dd></div>
             </dl>
@@ -295,7 +323,7 @@ export default function MotorcycleDetailPage() {
                         <p className="font-medium text-ink">{p.description}</p>
                         <p className="text-xs text-ink-muted">{formatDate(p.purchaseDate)} · {p.status}</p>
                       </div>
-                      <span className="font-medium text-ink">{formatMoney(p.totalAmount, p.currency)}</span>
+                      <span className="font-medium text-ink">{formatMoney(p.totalAmount, p.currency, 2)}</span>
                     </li>
                   ))}
                 </ul>
@@ -313,7 +341,7 @@ export default function MotorcycleDetailPage() {
                         <p className="font-medium text-ink">{mv.type}</p>
                         <p className="text-xs text-ink-muted">{formatDateTime(mv.occurredAt)} · {mv.direction} · {mv.status}</p>
                       </div>
-                      <span className="font-medium text-ink">{formatMoney(mv.amount, mv.currency)}</span>
+                      <span className="font-medium text-ink">{formatMoney(mv.amount, mv.currency, 2)}</span>
                     </li>
                   ))}
                 </ul>
@@ -337,6 +365,11 @@ export default function MotorcycleDetailPage() {
                     <span className="absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full bg-brand/60" />
                     <p className="text-sm font-medium text-ink">{actionLabel(h.action)}</p>
                     <p className="text-xs text-ink-muted">{h.summary}</p>
+                    {h.action === "MOTORCYCLE_UPDATED" && historyChanges(h).map(({ label, value }) => (
+                      <p key={label} className="break-words text-xs text-ink-muted">
+                        <strong>{label}</strong> · {value}
+                      </p>
+                    ))}
                     <p className="mt-0.5 text-[11px] text-ink-subtle">{formatDateTime(h.createdAt)} · {h.actorName}</p>
                   </li>
                 ))}

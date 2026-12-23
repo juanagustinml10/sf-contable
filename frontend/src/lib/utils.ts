@@ -22,7 +22,8 @@ export function formatUSD(value: number): string {
 }
 
 export function formatDate(date: string): string {
-  const d = new Date(date + "T00:00:00");
+  const d = new Date(date.slice(0, 10) + "T00:00:00");
+  if (Number.isNaN(d.getTime())) return "—";
   return new Intl.DateTimeFormat("es-AR", {
     day: "2-digit",
     month: "2-digit",
@@ -50,8 +51,13 @@ export function formatDateTime(date: string): string {
   }).format(d);
 }
 
-export function formatMoney(amount: number, currency: string): string {
-  return currency === "USD" ? formatUSD(amount) : formatARS(amount);
+export function formatMoney(amount: number, currency: string, maximumFractionDigits = 0): string {
+  return new Intl.NumberFormat("es-AR", {
+    style: "currency",
+    currency: currency === "USD" ? "USD" : "ARS",
+    minimumFractionDigits: 0,
+    maximumFractionDigits,
+  }).format(amount);
 }
 
 export function whatsappUrl(phone: string, message?: string): string {
