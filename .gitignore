@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Builds
+.next/
+dist/
+out/
+
+# Env files
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+*.tsbuildinfo
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Prisma
+backend/prisma/dev.db

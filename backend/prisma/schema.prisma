@@ -1,0 +1,687 @@
+// SF MOTOS Intelligence — Esquema de base de datos (Etapa 3)
+// PostgreSQL + Prisma. Montos: Decimal. IDs: UUID.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ClientStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum MotorcycleStatus {
+  AVAILABLE
+  RESERVED
+  SOLD
+  INACTIVE
+}
+
+enum MotorcycleCondition {
+  NEW
+  USED
+}
+
+enum SaleType {
+  CASH
+  FINANCED
+}
+
+enum SaleStatus {
+  DRAFT
+  CONFIRMED
+  CANCELLED
+}
+
+enum InstallmentStatus {
+  PENDING
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  CANCELED
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  BANK_DEBIT
+  CARD
+  CHECK
+  OTHER
+}
+
+enum PaymentStatus {
+  CONFIRMED
+  VOIDED
+}
+
+enum AccountType {
+  CASH
+  BANK
+  WALLET
+}
+
+enum Currency {
+  ARS
+  USD
+}
+
+enum MovementType {
+  SALE_COLLECTION
+  SALE_DOWN_PAYMENT
+  INSTALLMENT_COLLECTION
+  SUPPLIER_PAYMENT
+  OPERATING_EXPENSE
+  OPERATING_INCOME
+  CAPITAL_INJECTION
+  CAPITAL_WITHDRAWAL
+  INTERNAL_TRANSFER_IN
+  INTERNAL_TRANSFER_OUT
+  CURRENCY_EXCHANGE_IN
+  CURRENCY_EXCHANGE_OUT
+  MOTORCYCLE_PURCHASE
+  CHECK_COLLECTION
+  CHECK_REJECTION
+  ADJUSTMENT
+  REVERSAL
+}
+
+enum MovementDirection {
+  INCOME
+  EXPENSE
+}
+
+enum MovementStatus {
+  CONFIRMED
+  PENDING
+  VOIDED
+  REVERSED
+}
+
+enum PayableStatus {
+  PENDING
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  CANCELED
+}
+
+enum CheckType {
+  RECEIVED
+  ISSUED
+}
+
+enum CheckStatus {
+  PENDING
+  DEPOSITED
+  CLEARED
+  REJECTED
+  CANCELED
+  DELIVERED
+}
+
+enum ExchangeStatus {
+  CONFIRMED
+  VOIDED
+}
+
+enum NotificationChannel {
+  WHATSAPP
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum AuditAction {
+  AUTH_LOGIN_SUCCESS
+  AUTH_LOGIN_FAILED
+  AUTH_LOGOUT
+  AUTH_SESSION_EXPIRED
+  AUTH_PASSWORD_RESET
+  USER_CREATED
+  USER_UPDATED
+  USER_ACTIVATED
+  USER_DEACTIVATED
+  USER_ROLE_CHANGED
+  USER_PASSWORD_RESET
+  CLIENT_PORTAL_LOGIN_SUCCESS
+  CLIENT_PORTAL_LOGIN_FAILED
+  CLIENT_PORTAL_LOGOUT
+  CLIENT_ACCESS_CODE_REGENERATED
+  CLIENT_ACCESS_CODE_REVOKED
+  CLIENT_CREATED
+  CLIENT_UPDATED
+  CLIENT_ARCHIVED
+  CLIENT_REACTIVATED
+  SUPPLIER_CREATED
+  SUPPLIER_UPDATED
+  SUPPLIER_ARCHIVED
+  SUPPLIER_REACTIVATED
+  PERMISSION_DENIED
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  name        String
+  description String?
+  isSystem    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  users       User[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  name        String
+  module      String
+  description String?
+  createdAt   DateTime         @default(now())
+
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  assignedAt   DateTime   @default(now())
+
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id                 String     @id @default(uuid()) @db.Uuid
+  name               String
+  email              String     @unique
+  passwordHash       String
+  roleId             String     @db.Uuid
+  status             UserStatus @default(ACTIVE)
+  failedLoginAttempts Int       @default(0)
+  lockedUntil        DateTime?
+  lastLoginAt        DateTime?
+  passwordChangedAt  DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  role               Role       @relation(fields: [roleId], references: [id])
+  sessions           Session[]
+  salesCreated       Sale[]             @relation("SaleCreatedBy")
+  paymentsRegistered Payment[]          @relation("PaymentRegisteredBy")
+  movementsCreated   FinancialMovement[] @relation("MovementCreatedBy")
+  auditLogs          AuditLog[]         @relation("AuditActor")
+  cashAudits         CashAudit[]
+
+  @@index([roleId])
+  @@index([status])
+}
+
+model Session {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  tokenHash  String    @unique
+  csrfTokenHash String
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Client {
+  id                String       @id @default(uuid()) @db.Uuid
+  publicCode        String       @unique // Código interno legible
+  accessCodeHash    String?      // Hash del código numérico de 12 dígitos (portal)
+  accessCodeSalt    String?
+  accessCodeActive  Boolean      @default(false)
+  accessCodeVersion Int          @default(0)
+  accessCodeLastGeneratedAt DateTime?
+  accessCodeFailedAttempts  Int      @default(0)
+  accessCodeLockedUntil     DateTime?
+  firstName         String
+  lastName          String
+  documentType      String?
+  documentNumber    String       @unique // DNI obligatorio y único
+  phone             String?
+  email             String?
+  address           String?
+  city              String?
+  notes             String?
+  status            ClientStatus @default(ACTIVE)
+  archivedAt        DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  sales             Sale[]
+  notifications     Notification[]
+  portalSessions    ClientSession[]
+
+  @@index([lastName, firstName])
+  @@index([phone])
+  @@index([status])
+}
+
+model ClientSession {
+  id         String    @id @default(uuid()) @db.Uuid
+  clientId   String    @db.Uuid
+  tokenHash  String    @unique
+  csrfTokenHash String
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+
+  client     Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@index([expiresAt])
+}
+
+model Motorcycle {
+  id             String              @id @default(uuid()) @db.Uuid
+  internalCode   String              @unique
+  brand          String
+  model          String
+  year           Int?
+  color          String?
+  plate          String?             @unique
+  chassisNumber  String?             @unique
+  engineNumber   String?             @unique
+  condition      MotorcycleCondition @default(USED)
+  status         MotorcycleStatus    @default(AVAILABLE)
+  purchasePrice  Decimal?            @db.Decimal(14, 2) // Opcional al ingreso
+  salePrice      Decimal             @db.Decimal(14, 2) // Obligatorio
+  currency       Currency            @default(ARS)
+  purchaseDate   DateTime?
+  notes          String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  sale           Sale?
+  purchases      Purchase[]
+  purchaseMovements FinancialMovement[] @relation("MotorcyclePurchaseMovement")
+
+  @@index([brand, model])
+  @@index([status])
+}
+
+model Sale {
+  id                 String     @id @default(uuid()) @db.Uuid
+  saleNumber         String     @unique
+  clientId           String     @db.Uuid
+  motorcycleId       String     @unique @db.Uuid
+  type               SaleType
+  status             SaleStatus @default(CONFIRMED)
+  listPrice          Decimal    @db.Decimal(14, 2) // Precio catálogo al momento de venta
+  finalPrice         Decimal    @db.Decimal(14, 2) // Precio final acordado
+  downPayment        Decimal    @default(0) @db.Decimal(14, 2)
+  financedAmount     Decimal    @default(0) @db.Decimal(14, 2)
+  installmentsCount  Int?
+  currency           Currency   @default(ARS)
+  saleDate           DateTime
+  notes              String?
+  createdById        String?    @db.Uuid
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  client             Client     @relation(fields: [clientId], references: [id])
+  motorcycle         Motorcycle @relation(fields: [motorcycleId], references: [id])
+  createdBy          User?      @relation("SaleCreatedBy", fields: [createdById], references: [id])
+  installments       SaleInstallment[]
+  payments           Payment[]
+
+  @@index([clientId])
+  @@index([saleDate])
+  @@index([status])
+}
+
+model SaleInstallment {
+  id               String            @id @default(uuid()) @db.Uuid
+  saleId           String            @db.Uuid
+  number           Int
+  dueDate          DateTime
+  amount           Decimal           @db.Decimal(14, 2)
+  paidAmount       Decimal           @default(0) @db.Decimal(14, 2)
+  surchargeAmount  Decimal           @default(0) @db.Decimal(14, 2) // Configurable (pendiente)
+  totalAmount      Decimal           @db.Decimal(14, 2) // amount + surchargeAmount
+  currency         Currency          @default(ARS)
+  status           InstallmentStatus @default(PENDING)
+  paidAt           DateTime?
+  notes            String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  sale             Sale              @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  payments         PaymentAllocation[]
+
+  @@unique([saleId, number])
+  @@index([dueDate])
+  @@index([status])
+}
+
+model Payment {
+  id               String        @id @default(uuid()) @db.Uuid
+  receiptNumber    String        @unique
+  saleId           String        @db.Uuid
+  accountId        String?       @db.Uuid
+  method           PaymentMethod
+  status           PaymentStatus @default(CONFIRMED)
+  amount           Decimal       @db.Decimal(14, 2)
+  currency         Currency      @default(ARS)
+  paidAt           DateTime
+  reference        String?
+  notes            String?
+  registeredById   String?       @db.Uuid
+  idempotencyKey   String?       @unique
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  sale             Sale          @relation(fields: [saleId], references: [id])
+  account          FinancialAccount? @relation(fields: [accountId], references: [id])
+  registeredBy     User?         @relation("PaymentRegisteredBy", fields: [registeredById], references: [id])
+  allocations      PaymentAllocation[]
+  movements        FinancialMovement[]
+
+  @@index([saleId])
+  @@index([paidAt])
+}
+
+model PaymentAllocation {
+  id            String          @id @default(uuid()) @db.Uuid
+  paymentId     String          @db.Uuid
+  installmentId String          @db.Uuid
+  amount        Decimal         @db.Decimal(14, 2)
+  createdAt     DateTime        @default(now())
+
+  payment       Payment         @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  installment   SaleInstallment @relation(fields: [installmentId], references: [id])
+
+  @@unique([paymentId, installmentId])
+}
+
+model Supplier {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  contactName String?
+  phone       String?
+  email       String?
+  cuit        String?
+  address     String?
+  notes       String?
+  isActive    Boolean   @default(true)
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  payables    AccountPayable[]
+  purchases   Purchase[]
+
+  @@index([name])
+  @@index([isActive])
+}
+
+model AccountPayable {
+  id            String        @id @default(uuid()) @db.Uuid
+  supplierId    String        @db.Uuid
+  description   String
+  category      String?
+  totalAmount   Decimal       @db.Decimal(14, 2)
+  paidAmount    Decimal       @default(0) @db.Decimal(14, 2)
+  currency      Currency      @default(ARS)
+  issueDate     DateTime
+  dueDate       DateTime?
+  status        PayableStatus @default(PENDING)
+  reference     String?
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  supplier      Supplier      @relation(fields: [supplierId], references: [id])
+  movements     FinancialMovement[]
+
+  @@index([supplierId])
+  @@index([dueDate])
+  @@index([status])
+}
+
+model FinancialAccount {
+  id             String      @id @default(uuid()) @db.Uuid
+  name           String
+  type           AccountType
+  currency       Currency
+  initialBalance Decimal     @default(0) @db.Decimal(14, 2)
+  isActive       Boolean     @default(true)
+  notes          String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  movements      FinancialMovement[]
+  payments       Payment[]
+  cashAudits     CashAudit[]
+  checks         Check[]     @relation("CheckAccount")
+  exchangesFrom  ExchangeOperation[] @relation("ExchangeFrom")
+  exchangesTo    ExchangeOperation[] @relation("ExchangeTo")
+
+  @@index([type, currency])
+}
+
+model FinancialMovement {
+  id               String           @id @default(uuid()) @db.Uuid
+  occurredAt       DateTime
+  type             MovementType
+  direction        MovementDirection
+  status           MovementStatus   @default(CONFIRMED)
+  amount           Decimal          @db.Decimal(14, 2)
+  currency         Currency
+  accountId        String           @db.Uuid
+  counterpartyName String?
+  description      String
+  reference        String?
+  idempotencyKey   String?          @unique
+  externalRef      String?
+
+  saleId           String?          @db.Uuid
+  paymentId        String?          @db.Uuid
+  payableId        String?          @db.Uuid
+  motorcycleId     String?          @db.Uuid
+  exchangeId       String?          @db.Uuid
+  checkId          String?          @db.Uuid
+  reversalOfId     String?          @unique @db.Uuid
+
+  createdById      String?          @db.Uuid
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  account          FinancialAccount @relation(fields: [accountId], references: [id])
+  payment          Payment?         @relation(fields: [paymentId], references: [id])
+  payable          AccountPayable?  @relation(fields: [payableId], references: [id])
+  motorcycle       Motorcycle?      @relation("MotorcyclePurchaseMovement", fields: [motorcycleId], references: [id])
+  exchange         ExchangeOperation? @relation(fields: [exchangeId], references: [id])
+  check            Check?           @relation(fields: [checkId], references: [id])
+  createdBy        User?            @relation("MovementCreatedBy", fields: [createdById], references: [id])
+  reversalOf       FinancialMovement? @relation("MovementReversal", fields: [reversalOfId], references: [id])
+  reversedBy       FinancialMovement? @relation("MovementReversal")
+
+  @@index([occurredAt])
+  @@index([accountId, occurredAt])
+  @@index([type])
+  @@index([status])
+}
+
+model CashAudit {
+  id              String          @id @default(uuid()) @db.Uuid
+  accountId       String          @db.Uuid
+  auditedAt       DateTime
+  expectedBalance Decimal         @db.Decimal(14, 2)
+  countedBalance  Decimal         @db.Decimal(14, 2)
+  difference      Decimal         @db.Decimal(14, 2)
+  notes           String?
+  createdById     String?         @db.Uuid
+  createdAt       DateTime        @default(now())
+
+  account         FinancialAccount @relation(fields: [accountId], references: [id])
+  createdBy       User?           @relation(fields: [createdById], references: [id])
+
+  @@index([accountId, auditedAt])
+}
+
+model Check {
+  id             String      @id @default(uuid()) @db.Uuid
+  type           CheckType
+  status         CheckStatus @default(PENDING)
+  number         String
+  bankName       String?
+  issuerName     String?
+  amount         Decimal     @db.Decimal(14, 2)
+  currency       Currency    @default(ARS)
+  issueDate      DateTime?
+  dueDate        DateTime
+  accountId      String?     @db.Uuid
+  reference      String?
+  notes          String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  account        FinancialAccount? @relation("CheckAccount", fields: [accountId], references: [id])
+  movements      FinancialMovement[]
+
+  @@index([status, dueDate])
+  @@index([number])
+}
+
+model ExchangeOperation {
+  id             String         @id @default(uuid()) @db.Uuid
+  occurredAt     DateTime
+  fromAccountId  String         @db.Uuid
+  toAccountId    String         @db.Uuid
+  fromCurrency   Currency
+  toCurrency     Currency
+  fromAmount     Decimal        @db.Decimal(14, 2)
+  toAmount       Decimal        @db.Decimal(14, 2)
+  exchangeRate   Decimal        @db.Decimal(14, 6)
+  feeAmount      Decimal        @default(0) @db.Decimal(14, 2)
+  status         ExchangeStatus @default(CONFIRMED)
+  reference      String?
+  notes          String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  fromAccount    FinancialAccount @relation("ExchangeFrom", fields: [fromAccountId], references: [id])
+  toAccount      FinancialAccount @relation("ExchangeTo", fields: [toAccountId], references: [id])
+  movements      FinancialMovement[]
+
+  @@index([occurredAt])
+}
+
+model Notification {
+  id          String             @id @default(uuid()) @db.Uuid
+  clientId    String?            @db.Uuid
+  channel     NotificationChannel @default(WHATSAPP)
+  template    String
+  payload     Json?
+  status      NotificationStatus @default(PENDING)
+  scheduledAt DateTime?
+  sentAt      DateTime?
+  error       String?
+  createdAt   DateTime           @default(now())
+
+  client      Client?            @relation(fields: [clientId], references: [id])
+
+  @@index([status, scheduledAt])
+}
+
+model Purchase {
+  id             String           @id @default(uuid()) @db.Uuid
+  supplierId     String?          @db.Uuid
+  motorcycleId   String?          @db.Uuid
+  description    String
+  totalAmount    Decimal          @db.Decimal(14, 2)
+  currency       Currency         @default(ARS)
+  purchaseDate   DateTime
+  status         String           @default("CONFIRMED")
+  reference      String?
+  notes          String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  supplier       Supplier?        @relation(fields: [supplierId], references: [id])
+  motorcycle     Motorcycle?      @relation(fields: [motorcycleId], references: [id])
+
+  @@index([supplierId])
+  @@index([purchaseDate])
+}
+
+model Receipt {
+  id            String   @id @default(uuid()) @db.Uuid
+  type          String   // PAYMENT_RECEIPT | SALE_RECEIPT | EXPENSE_RECEIPT | OTHER
+  number        String   @unique
+  entityType    String?
+  entityId      String?
+  amount        Decimal? @db.Decimal(14, 2)
+  currency      Currency?
+  issuedAt      DateTime @default(now())
+  fileUrl       String?
+  notes         String?
+  createdById   String?  @db.Uuid
+  createdAt     DateTime @default(now())
+
+  @@index([entityType, entityId])
+}
+
+model AuditLog {
+  id         String      @id @default(uuid()) @db.Uuid
+  actorUserId String?    @db.Uuid
+  actorType  String      // ADMIN_USER | CLIENT | SYSTEM
+  action     AuditAction
+  entityType String
+  entityId   String?
+  summary    String?
+  before     Json?
+  after      Json?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime    @default(now())
+
+  actorUser  User?       @relation("AuditActor", fields: [actorUserId], references: [id])
+
+  @@index([actorUserId])
+  @@index([entityType, entityId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+model SystemSetting {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique
+  value       Json
+  description String?
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+}
