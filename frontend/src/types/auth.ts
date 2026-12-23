@@ -46,9 +46,9 @@ export type ClientSessionInfo = {
 export type ClientPortalSummary = {
   financialModulesAvailable: boolean;
   sections: {
-    operations: Array<{ id: string; saleNumber: string; saleDate: string; finalPrice: number; currency: string; status: string }>;
-    installments: Array<{ id: string; number: number; dueDate: string; totalAmount: number; paidAmount: number; currency: string; status: string }>;
-    payments: Array<{ id: string; receiptNumber: string; paidAt: string; amount: number; currency: string; method: string }>;
-    debts: unknown[];
+    operations: Array<{ id: string; saleNumber: string; saleDate: string; finalPrice: number; currency: string; status: string; type: string; totalPaid: number; balance: number; motorcycle?: { brand: string; model: string; year: number | null } | null }>;
+    installments: Array<{ id: string; saleId: string; saleNumber: string; number: number; dueDate: string; totalAmount: number; paidAmount: number; balance: number; currency: string; status: string }>;
+    payments: Array<{ id: string; receiptNumber: string; paidAt: string; amount: number; currency: string; method: string; status: string; sale?: { saleNumber: string } }>;
+    debts: Array<{ installmentId: string; saleNumber: string; number: number; dueDate: string; balance: number; currency: string; status: string }>;
   };
 };

@@ -311,6 +311,22 @@ export class ClientsService {
       }
     }
 
+    // Saldo pendiente real por venta (cubre contado parcial y anticipo no cobrado en financiadas).
+    // Reemplaza el acumulado por cuotas para evitar omisiones: saldo = precio final - cobrado confirmado.
+    const pendingByCurrency: Record<string, Prisma.Decimal> = {};
+    for (const sale of sales) {
+      const paid = payments
+        .filter((p: any) => p.saleId === sale.id && p.status === 'CONFIRMED')
+        .reduce((acc: Prisma.Decimal, p: any) => acc.plus(p.amount), new Prisma.Decimal(0));
+      const remaining = Prisma.Decimal.max(new Prisma.Decimal(sale.finalPrice).minus(paid), new Prisma.Decimal(0));
+      if (remaining.gt(0)) {
+        pendingByCurrency[sale.currency] = (pendingByCurrency[sale.currency] || new Prisma.Decimal(0)).plus(remaining);
+      }
+    }
+    for (const [currency, amount] of Object.entries(pendingByCurrency)) {
+      bucket(currency).pendingBalance = Number(amount.toFixed(2));
+    }
+
     upcoming.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
 
     const operations = [

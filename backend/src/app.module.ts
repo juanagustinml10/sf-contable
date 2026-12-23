@@ -9,6 +9,8 @@ import { ClientPortalModule } from './modules/client-portal/client-portal.module
 import { ClientsModule } from './modules/clients/clients.module';
 import { SuppliersModule } from './modules/suppliers/suppliers.module';
 import { MotorcyclesModule } from './modules/motorcycles/motorcycles.module';
+import { SalesModule } from './modules/sales/sales.module';
+import { InstallmentsModule } from './modules/installments/installments.module';
 
 @Module({
   imports: [
@@ -25,6 +27,8 @@ import { MotorcyclesModule } from './modules/motorcycles/motorcycles.module';
     ClientsModule,
     SuppliersModule,
     MotorcyclesModule,
+    SalesModule,
+    InstallmentsModule,
     // Próximas etapas: Sales, Installments, Transactions,
     // AccountsPayable, CashBanks, Checks, CurrencyExchange,
     // Reports, Notifications, AiAssistant.

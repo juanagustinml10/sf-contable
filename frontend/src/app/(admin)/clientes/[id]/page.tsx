@@ -198,14 +198,14 @@ export default function ClientDetailPage() {
               <Link href="/ventas">
                 <ReceiptText className="h-4 w-4" />
                 <span>Registrar venta</span>
-                <Badge variant="warning" className="py-0 text-[10px]">Pendiente</Badge>
+                <span className="text-[10px] text-ink-subtle">M?dulo activo</span>
               </Link>
             </Button>
             <Button asChild variant="outline" className="min-h-12 flex-col gap-1 py-2 text-xs">
               <Link href="/cuotas-cobranzas">
                 <HandCoins className="h-4 w-4" />
                 <span>Registrar pago</span>
-                <Badge variant="warning" className="py-0 text-[10px]">Pendiente</Badge>
+                <span className="text-[10px] text-ink-subtle">M?dulo activo</span>
               </Link>
             </Button>
             {client.phone ? (

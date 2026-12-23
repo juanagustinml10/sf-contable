@@ -62,6 +62,7 @@ enum PaymentMethod {
 
 enum PaymentStatus {
   CONFIRMED
+  PENDING_COLLECTION
   VOIDED
 }
 
@@ -176,6 +177,10 @@ enum AuditAction {
   MOTORCYCLE_REACTIVATED
   MOTORCYCLE_RESERVED
   MOTORCYCLE_RESERVATION_RELEASED
+  SALE_CREATED
+  SALE_CANCELLED
+  PAYMENT_REGISTERED
+  PAYMENT_VOIDED
   PERMISSION_DENIED
 }
 
@@ -231,7 +236,9 @@ model User {
   role               Role       @relation(fields: [roleId], references: [id])
   sessions           Session[]
   salesCreated       Sale[]             @relation("SaleCreatedBy")
+  salesCancelled     Sale[]             @relation("SaleCancelledBy")
   paymentsRegistered Payment[]          @relation("PaymentRegisteredBy")
+  paymentsVoided     Payment[]          @relation("PaymentVoidedBy")
   movementsCreated   FinancialMovement[] @relation("MovementCreatedBy")
   auditLogs          AuditLog[]         @relation("AuditActor")
   cashAudits         CashAudit[]
@@ -360,6 +367,10 @@ model Sale {
   currency           Currency   @default(ARS)
   saleDate           DateTime
   notes              String?
+  idempotencyKey     String?    @unique
+  cancelledAt        DateTime?
+  cancelReason       String?
+  cancelledById      String?    @db.Uuid
   createdById        String?    @db.Uuid
   createdAt          DateTime   @default(now())
   updatedAt          DateTime   @updatedAt
@@ -367,6 +378,7 @@ model Sale {
   client             Client     @relation(fields: [clientId], references: [id])
   motorcycle         Motorcycle @relation(fields: [motorcycleId], references: [id])
   createdBy          User?      @relation("SaleCreatedBy", fields: [createdById], references: [id])
+  cancelledBy        User?      @relation("SaleCancelledBy", fields: [cancelledById], references: [id])
   installments       SaleInstallment[]
   payments           Payment[]
 
@@ -409,9 +421,14 @@ model Payment {
   amount           Decimal       @db.Decimal(14, 2)
   currency         Currency      @default(ARS)
   paidAt           DateTime
+  collectedAt      DateTime?
   reference        String?
   notes            String?
+  proofPath        String?
   registeredById   String?       @db.Uuid
+  voidedById       String?       @db.Uuid
+  voidedAt         DateTime?
+  voidReason       String?
   idempotencyKey   String?       @unique
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
@@ -419,11 +436,14 @@ model Payment {
   sale             Sale          @relation(fields: [saleId], references: [id])
   account          FinancialAccount? @relation(fields: [accountId], references: [id])
   registeredBy     User?         @relation("PaymentRegisteredBy", fields: [registeredById], references: [id])
+  voidedBy         User?         @relation("PaymentVoidedBy", fields: [voidedById], references: [id])
   allocations      PaymentAllocation[]
   movements        FinancialMovement[]
+  check            Check?
 
   @@index([saleId])
   @@index([paidAt])
+  @@index([status])
 }
 
 model PaymentAllocation {
@@ -578,12 +598,15 @@ model Check {
   issueDate      DateTime?
   dueDate        DateTime
   accountId      String?     @db.Uuid
+  paymentId      String?     @unique @db.Uuid
+  photoPath      String?
   reference      String?
   notes          String?
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
 
   account        FinancialAccount? @relation("CheckAccount", fields: [accountId], references: [id])
+  payment        Payment?    @relation(fields: [paymentId], references: [id])
   movements      FinancialMovement[]
 
   @@index([status, dueDate])

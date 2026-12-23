@@ -129,34 +129,67 @@ export class ClientPortalService {
   async summary(clientId: string) {
     const sales = await this.prisma.sale.findMany({
       where: { clientId, status: { not: 'CANCELLED' } },
-      select: { id: true, saleNumber: true, saleDate: true, finalPrice: true, currency: true, status: true },
+      select: {
+        id: true, saleNumber: true, saleDate: true, finalPrice: true, currency: true, status: true, type: true,
+        motorcycle: { select: { brand: true, model: true, year: true } },
+        payments: { where: { status: 'CONFIRMED' }, select: { amount: true } },
+      },
       orderBy: { saleDate: 'desc' },
-      take: 20,
+      take: 30,
     });
     const saleIds = sales.map((s) => s.id);
     const installments = saleIds.length
       ? await this.prisma.saleInstallment.findMany({
-          where: { saleId: { in: saleIds } },
-          select: { id: true, number: true, dueDate: true, totalAmount: true, paidAmount: true, currency: true, status: true },
+          where: { saleId: { in: saleIds }, status: { not: 'CANCELED' } },
+          select: { id: true, saleId: true, number: true, dueDate: true, totalAmount: true, paidAmount: true, currency: true, status: true, sale: { select: { saleNumber: true } } },
           orderBy: { dueDate: 'asc' },
         })
       : [];
     const payments = saleIds.length
       ? await this.prisma.payment.findMany({
-          where: { saleId: { in: saleIds }, status: 'CONFIRMED' },
-          select: { id: true, receiptNumber: true, paidAt: true, amount: true, currency: true, method: true },
+          where: { saleId: { in: saleIds }, status: { in: ['CONFIRMED', 'PENDING_COLLECTION'] } },
+          select: { id: true, receiptNumber: true, paidAt: true, amount: true, currency: true, method: true, status: true, sale: { select: { saleNumber: true } } },
           orderBy: { paidAt: 'desc' },
-          take: 20,
+          take: 30,
         })
       : [];
 
+    const operations = sales.map((s) => {
+      const collected = s.payments.reduce((acc, p) => acc + Number(p.amount), 0);
+      const finalPrice = Number(s.finalPrice);
+      return {
+        id: s.id,
+        saleNumber: s.saleNumber,
+        saleDate: s.saleDate,
+        finalPrice,
+        currency: s.currency,
+        status: s.status,
+        type: s.type,
+        motorcycle: s.motorcycle,
+        totalPaid: Number(collected.toFixed(2)),
+        balance: Number(Math.max(finalPrice - collected, 0).toFixed(2)),
+      };
+    });
+
+    const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const todayDate = new Date(todayStr + 'T00:00:00.000Z');
+    const mappedInstallments = installments.map((i) => {
+      const balance = Math.max(Number(i.totalAmount) - Number(i.paidAmount), 0);
+      const isOverdue = i.status !== 'PAID' && new Date(i.dueDate) < todayDate;
+      return {
+        id: i.id, saleId: i.saleId, saleNumber: i.sale.saleNumber, number: i.number, dueDate: i.dueDate,
+        totalAmount: Number(i.totalAmount), paidAmount: Number(i.paidAmount), balance: Number(balance.toFixed(2)),
+        currency: i.currency, status: isOverdue && (i.status === 'PENDING' || i.status === 'OVERDUE') ? 'OVERDUE' : i.status,
+      };
+    });
+
     return {
-      financialModulesAvailable: false,
+      financialModulesAvailable: true,
       sections: {
-        operations: sales,
-        installments,
-        payments,
-        debts: [],
+        operations,
+        installments: mappedInstallments,
+        payments: payments.map((p) => ({ ...p, amount: Number(p.amount) })),
+        debts: mappedInstallments.filter((i) => i.balance > 0).map((i) => ({ installmentId: i.id, saleNumber: i.saleNumber, number: i.number, dueDate: i.dueDate, balance: i.balance, currency: i.currency, status: i.status })),
       },
     };
   }

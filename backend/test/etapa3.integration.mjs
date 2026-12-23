@@ -215,7 +215,8 @@ test('5. Portal: datos reales, aislamiento absoluto y secciones sin saldos demos
 
   const summaryA = await req('/client-auth/summary', { cookies: cookieA });
   assert.equal(summaryA.status, 200);
-  assert.equal(summaryA.data.financialModulesAvailable, false);
+  // Etapa 5: portal ya expone datos reales (sin saldos inventados). Para cliente sin operaciones debe estar vac?o.
+  assert.equal(summaryA.data.financialModulesAvailable, true);
   assert.deepEqual(summaryA.data.sections.operations, []);
   assert.deepEqual(summaryA.data.sections.installments, []);
   assert.deepEqual(summaryA.data.sections.payments, []);
