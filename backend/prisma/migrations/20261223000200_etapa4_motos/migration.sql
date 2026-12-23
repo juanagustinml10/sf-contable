@@ -1,0 +1,21 @@
+-- AlterEnum
+ALTER TYPE "AuditAction" ADD VALUE 'MOTORCYCLE_CREATED';
+ALTER TYPE "AuditAction" ADD VALUE 'MOTORCYCLE_UPDATED';
+ALTER TYPE "AuditAction" ADD VALUE 'MOTORCYCLE_ARCHIVED';
+ALTER TYPE "AuditAction" ADD VALUE 'MOTORCYCLE_REACTIVATED';
+ALTER TYPE "AuditAction" ADD VALUE 'MOTORCYCLE_RESERVED';
+ALTER TYPE "AuditAction" ADD VALUE 'MOTORCYCLE_RESERVATION_RELEASED';
+
+-- AlterTable
+ALTER TABLE "Motorcycle" ADD COLUMN "displacement" TEXT,
+ADD COLUMN "entryDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ADD COLUMN "supplierId" UUID,
+ADD COLUMN "photoPath" TEXT,
+ADD COLUMN "archivedAt" TIMESTAMP(3);
+
+-- CreateIndex
+CREATE INDEX "Motorcycle_supplierId_idx" ON "Motorcycle"("supplierId");
+CREATE INDEX "Motorcycle_entryDate_idx" ON "Motorcycle"("entryDate");
+
+-- AddForeignKey
+ALTER TABLE "Motorcycle" ADD CONSTRAINT "Motorcycle_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES "Supplier"("id") ON DELETE SET NULL ON UPDATE CASCADE;

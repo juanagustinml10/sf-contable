@@ -1,8 +1,8 @@
-# Base de datos — SF MOTOS Intelligence (Etapa 3)
+# Base de datos — SF MOTOS Intelligence (Etapa 4)
 
 > Fuente de verdad: `backend/prisma/schema.prisma`  
 > Motor: **PostgreSQL** · Base de datos independiente: `sf_motos_intelligence`  
-> Migraciones aplicadas: `20261222175506_etapa2_base`, `20261223000100_etapa3_gestion`  
+> Migraciones aplicadas: `20261222175506_etapa2_base`, `20261223000100_etapa3_gestion`, `20261223000200_etapa4_motos`  
 > Base de pruebas separada: `sf_motos_intelligence_test` (gestionada por `backend/scripts/run-integration.mjs`)  
 > ORM: Prisma 6 · IDs: `UUID` (`@db.Uuid`) · Montos: `Decimal(14,2)` / `Decimal(14,6)` · Monedas: `ARS` / `USD`.
 
@@ -16,7 +16,7 @@
 ## Entidades implementadas
 
 ### Identidad, control de acceso y auditoría
-- **Role**, **Permission**, **RolePermission**: roles `ADMIN`, `EMPLEADO`, `CONSULTA` y permisos granulares (`users.*`, `clients.*`, `suppliers.*`, `sales.*`, `finance.*`, `config.*`, `audit.read`, `dashboard.read`). `ADMIN` tiene todos los permisos; se agregaron `suppliers.read` y `suppliers.write`.
+- **Role**, **Permission**, **RolePermission**: roles `ADMIN`, `EMPLEADO`, `CONSULTA` y permisos granulares (`users.*`, `clients.*`, `suppliers.*`, `motorcycles.read/write`, `sales.*`, `finance.*`, `config.*`, `audit.read`, `dashboard.read`). `ADMIN` tiene todos los permisos.
 - **User**: credenciales hasheadas, `status`, contador de intentos fallidos, `lockedUntil`, `lastLoginAt`, `passwordChangedAt`.
 - **Session**: `tokenHash` único, `csrfTokenHash`, `expiresAt`, `revokedAt`, IP/UA, `lastSeenAt`.
 - **ClientSession**: sesión independiente del portal, `tokenHash`, `csrfTokenHash`, expiración y revocación.
@@ -28,8 +28,12 @@
   - El código numérico de 12 dígitos **no se almacena en texto plano**, es independiente del ID interno y se entrega una sola vez.
   - El archivado marca `status = INACTIVE`, registra `archivedAt`, revoca el código y cierra sesiones sin borrar historial.
 
-### Comercial e inventario (estructura lista, lógica en Etapa 3)
-- **Motorcycle**: `internalCode`, marca/modelo/año, placa/chasis/motor únicos, `condition`, `status`, `purchasePrice` opcional, `salePrice` obligatorio, `currency`.
+### Catálogo interno de motos (Etapa 4)
+- **Motorcycle**: una fila por unidad individual. `internalCode` único generado automáticamente (`MOT-00001`), marca/modelo obligatorios, año/color/cilindrada/placa/chasis/motor opcionales (chasis, motor y placa únicos cuando se registran), `condition`, `status` (`AVAILABLE`, `RESERVED`, `SOLD`, `INACTIVE`), `purchasePrice` opcional (`null` = costo desconocido, nunca asumido como cero), `salePrice` de referencia obligatorio, `currency` (`ARS`/`USD`), `entryDate`, `supplierId` opcional, `photoPath`, `notes` y `archivedAt`.
+  - El estado `SOLD` no se fija manualmente: se reserva para una futura venta confirmada; `Sale.motorcycleId` es único para impedir ventas duplicadas.
+  - `Sale` conserva `listPrice` (precio de catálogo al momento de la venta) y `finalPrice` (precio acordado), independientes del precio de referencia actual.
+  - El ingreso/edición de motos no crea `Purchase`, `AccountPayable` ni `FinancialMovement`; `Purchase` y `FinancialMovement.motorcycleId` quedan preparados para compras pagadas, parciales, a crédito y stock inicial en etapas posteriores.
+  - Las fotografías se guardan fuera de `public/` (`backend/storage/motorcycles`) y se sirven únicamente por `GET /api/motorcycles/:id/photo` con sesión admin y permiso `motorcycles.read`.
 - **Purchase**: compras a proveedor y/o unidad, monto y moneda original.
 - **Sale**: `saleNumber`, cliente + moto (única), `listPrice`, `finalPrice`, `downPayment`, `financedAmount`, `installmentsCount`, `type`, `status`, moneda, usuario creador.
 - **SaleInstallment**: número, vencimiento, monto, `paidAmount`, `surchargeAmount` (configurable), `totalAmount`, moneda, `status`.
@@ -52,7 +56,7 @@
 - `Role 1..N User` · `Role N..M Permission` (vía `RolePermission`)
 - `User 1..N Session` · `User 1..N AuditLog`
 - `Client 1..N ClientSession` · `Client 1..N Sale` · `Client 0..N Notification`
-- `Motorcycle 0..1 Sale` · `Motorcycle 0..N Purchase`
+- `Supplier 0..N Motorcycle` · `Motorcycle 0..1 Sale` · `Motorcycle 0..N Purchase` · `Motorcycle 0..N FinancialMovement`
 - `Sale 1..N SaleInstallment` · `Sale 1..N Payment`
 - `Payment 1..N PaymentAllocation N..1 SaleInstallment`
 - `Supplier 1..N AccountPayable` · `Supplier 0..N Purchase`

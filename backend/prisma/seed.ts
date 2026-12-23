@@ -33,6 +33,8 @@ const PERMISSIONS = [
   { code: 'clients.manage_access', name: 'Gestionar acceso portal cliente', module: 'clients', description: 'Generar/regenerar códigos de acceso del portal.' },
   { code: 'suppliers.read', name: 'Ver proveedores', module: 'suppliers', description: 'Ver proveedores, agencias y sus fichas.' },
   { code: 'suppliers.write', name: 'Gestionar proveedores', module: 'suppliers', description: 'Crear, editar y archivar proveedores y agencias.' },
+  { code: 'motorcycles.read', name: 'Ver motos', module: 'motorcycles', description: 'Ver catǭlogo interno y fichas de motos.' },
+  { code: 'motorcycles.write', name: 'Gestionar motos', module: 'motorcycles', description: 'Registrar, editar, reservar y archivar motos del catǭlogo interno.' },
   { code: 'audit.read', name: 'Ver auditoría', module: 'audit', description: 'Ver registros de auditoría.' },
   { code: 'dashboard.read', name: 'Ver dashboard', module: 'dashboard', description: 'Ver panel principal.' },
   // Permisos reservados para etapas siguientes (se asignan por rol desde ya)
@@ -59,6 +61,7 @@ const ROLES: Array<{ code: string; name: string; description: string; permission
       'dashboard.read',
       'clients.read', 'clients.write', 'clients.manage_access',
       'suppliers.read', 'suppliers.write',
+      'motorcycles.read', 'motorcycles.write',
       'sales.read', 'sales.write',
       'finance.read', 'finance.write',
     ],
@@ -67,7 +70,7 @@ const ROLES: Array<{ code: string; name: string; description: string; permission
     code: 'CONSULTA',
     name: 'Consulta',
     description: 'Acceso de solo lectura a los módulos autorizados.',
-    permissions: ['dashboard.read', 'clients.read', 'suppliers.read', 'sales.read', 'finance.read'],
+    permissions: ['dashboard.read', 'clients.read', 'suppliers.read', 'motorcycles.read', 'sales.read', 'finance.read'],
   },
 ];
 

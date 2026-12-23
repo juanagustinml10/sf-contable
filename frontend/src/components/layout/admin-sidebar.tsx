@@ -123,7 +123,7 @@ export function AdminSidebar({ onNavigate, className }: AdminSidebarProps) {
           <LogOut className="h-4 w-4 text-ink-subtle" />
           <span>Cerrar sesión</span>
         </button>
-        <p className="px-3 pt-3 text-[11px] text-ink-subtle">Etapa 3 · Clientes y proveedores</p>
+        <p className="px-3 pt-3 text-[11px] text-ink-subtle">Etapa 4 · Catálogo de motos</p>
       </div>
     </aside>
   );

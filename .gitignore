@@ -24,3 +24,6 @@ Thumbs.db
 
 # Prisma
 backend/prisma/dev.db
+
+# Archivos privados subidos (fotografías de motos)
+backend/storage/

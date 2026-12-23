@@ -1,8 +1,8 @@
-# Arquitectura — SF MOTOS Intelligence (Etapa 3)
+# Arquitectura — SF MOTOS Intelligence (Etapa 4)
 
 ## Objetivo de la etapa
 
-Completar la gestión de clientes y proveedores/agencias con fichas individuales basadas en registros reales, búsquedas/filtros/paginación, archivado no destructivo, regeneración/revocación de códigos y portal del cliente con datos propios y aislamiento absoluto, conservando la arquitectura, identidad visual y diseño mobile-first de las etapas anteriores.
+Implementar el catálogo interno de motos para administración (una unidad por registro), ingreso/edición con precios en Decimal y costo de adquisición opcional, estados disponible/reservada/vendida, búsqueda y filtros, indicadores de capital conocido, ficha individual con historial y fotografías protegidas, sin generar movimientos financieros ni tienda pública. Se conservan la arquitectura, identidad visual y diseño mobile-first de las etapas anteriores.
 
 ## Enfoque
 
@@ -22,16 +22,17 @@ Completar la gestión de clientes y proveedores/agencias con fichas individuales
 - `src/components/layout/`: shell administrativo (sidebar, header, marca).
 - `src/components/dashboard/`: bloques visuales del dashboard.
 - `src/components/shared/`: mensajes de estado, estados vacíos, paginación y banner de código de acceso.
-- `src/components/clients/` y `src/components/suppliers/`: diálogos de alta/edición simples y adaptados a móvil.
+- `src/components/clients/`, `suppliers/` y `motorcycles/`: diálogos de alta/edición simples y adaptados a móvil.
 - `src/types/`: tipos compartidos de UI.
 
-### Rutas funcionales (Etapa 3)
+### Rutas funcionales (Etapas 3 y 4)
 - `/acceso`: login administrativo (correo + contraseña) y acceso de cliente (código de 12 dígitos), sin código en URL ni `localStorage`.
 - `/portal/estado-cuenta`: portal protegido por `ClientGuard`, datos personales reales del cliente autenticado y secciones financieras vacías (`/client-auth/summary`), sin saldos demostrativos.
 - `/(admin)/dashboard`: dashboard protegido por `AdminGuard`, datos demostrativos etiquetados.
 - `/(admin)/usuarios`: alta, edición, cambio de rol, activación/desactivación y restablecimiento de contraseña.
 - `/(admin)/clientes` y `/(admin)/clientes/[id]`: búsqueda/filtros/paginación, alta/edición, ficha con motos/operaciones/totales/vencimientos reales, archivado/reactivación y regeneración/revocación/copia del código.
 - `/(admin)/proveedores` y `/(admin)/proveedores/[id]`: búsqueda/filtros/paginación, alta/edición, ficha con secciones preparadas y archivado/reactivación.
+- `/(admin)/motos` y `/(admin)/motos/[id]`: catálogo interno mobile-first con «Ingresar moto», buscador, filtros por estado/proveedor, indicadores (disponibles, reservadas, vendidas, capital invertido conocido y unidades con costo desconocido), reserva/liberación, archivado/reactivación y ficha individual con datos, costos, ganancia bruta estimada únicamente si hay base comparable, relaciones preparadas e historial de auditoría.
 - Resto de módulos: placeholders protegidos y filtrados por permiso.
 
 ### Decisiones UI/UX
@@ -48,7 +49,8 @@ Completar la gestión de clientes y proveedores/agencias con fichas individuales
 - `src/common/security/`: bcrypt, generación/hash de tokens, generador de códigos numéricos, rate limiter.
 - `src/modules/audit/`: `AuditService` global para registro centralizado.
 - `src/modules/health/`, `auth/`, `users/`, `client-portal/`, `clients/`, `suppliers/`: implementados en Etapas 2 y 3.
-- Resto de módulos: esqueletos preparados para la Etapa 4.
+- `src/modules/motorcycles/`: implementado en Etapa 4 (DTOs, permisos `motorcycles.read/write`, auditoría, unicidad de chasis/motor/placa, fotos en `backend/storage/motorcycles` servidas con autorización).
+- Resto de módulos: esqueletos preparados para etapas posteriores.
 
 ### Seguridad implementada
 - `ValidationPipe` global con `whitelist` y `forbidNonWhitelisted`, `cookieParser` y CORS configurable.
@@ -56,15 +58,15 @@ Completar la gestión de clientes y proveedores/agencias con fichas individuales
 - Sesiones de cliente: `sfm_client_session` HttpOnly + `sfm_csrf_client`; aisladas de las sesiones administrativas.
 - Rate limit por IP en `/api/client-auth/login` (10 intentos / 15 min) y bloqueo por usuario en `/api/auth/login` (5 intentos / 15 min); `RATE_LIMIT_NAMESPACE` opcional aísla corridas de prueba sin modificar el límite operativo.
 - Códigos de portal: HMAC-SHA256 con `CLIENT_CODE_PEPPER`, 12 dígitos aleatorios, únicos y no consecutivos; el mecanismo de la Etapa 2 permanece intacto.
-- Permisos verificados en cada endpoint (`clients.read/write/manage_access`, `suppliers.read/write`), con ADMIN acceso total.
+- Permisos verificados en cada endpoint (`clients.read/write/manage_access`, `suppliers.read/write`, `motorcycles.read/write`), con ADMIN acceso total. Fotografías de motos validadas por tipo/magic bytes y tamaño (máx. 2 MB), almacenadas fuera de `public/` y servidas solo con sesión y permiso.
 
 ## Integración frontend-backend
 
 - `frontend/src/lib/api.ts` centraliza cookies y CSRF; ningún token se guarda en `localStorage` o `sessionStorage`.
 - `frontend/next.config.ts` define el rewrite same-origin hacia el backend.
-- `backend/scripts/run-integration.mjs` crea la BD de pruebas `sf_motos_intelligence_test`, aplica migraciones y seed con credenciales/pepper de prueba, y ejecuta las suites de Etapa 2 y Etapa 3 contra un backend aislado en `PORT=3002`.
+- `backend/scripts/run-integration.mjs` crea la BD de pruebas `sf_motos_intelligence_test`, aplica migraciones y seed con credenciales/pepper de prueba, y ejecuta las suites de Etapa 2, Etapa 3 y Etapa 4 (36 pruebas) contra un backend aislado en `PORT=3002`.
 
-## Principios para la lógica financiera (Etapa 4)
+## Principios para la lógica financiera (etapas posteriores)
 
 - **Transaccionalidad:** operaciones críticas en `$transaction`.
 - **Auditabilidad:** `AuditLog` con actor, acción, entidad, id, antes/después y metadata sin secretos.

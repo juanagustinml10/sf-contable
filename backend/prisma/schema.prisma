@@ -170,6 +170,12 @@ enum AuditAction {
   SUPPLIER_UPDATED
   SUPPLIER_ARCHIVED
   SUPPLIER_REACTIVATED
+  MOTORCYCLE_CREATED
+  MOTORCYCLE_UPDATED
+  MOTORCYCLE_ARCHIVED
+  MOTORCYCLE_REACTIVATED
+  MOTORCYCLE_RESERVED
+  MOTORCYCLE_RESERVATION_RELEASED
   PERMISSION_DENIED
 }
 
@@ -310,25 +316,33 @@ model Motorcycle {
   model          String
   year           Int?
   color          String?
+  displacement   String?
   plate          String?             @unique
   chassisNumber  String?             @unique
   engineNumber   String?             @unique
   condition      MotorcycleCondition @default(USED)
   status         MotorcycleStatus    @default(AVAILABLE)
-  purchasePrice  Decimal?            @db.Decimal(14, 2) // Opcional al ingreso
-  salePrice      Decimal             @db.Decimal(14, 2) // Obligatorio
+  purchasePrice  Decimal?            @db.Decimal(14, 2) // Opcional al ingreso; null = costo desconocido
+  salePrice      Decimal             @db.Decimal(14, 2) // Precio de venta de referencia (obligatorio)
   currency       Currency            @default(ARS)
+  entryDate      DateTime            @default(now())
   purchaseDate   DateTime?
+  supplierId     String?             @db.Uuid
+  photoPath      String?
   notes          String?
+  archivedAt     DateTime?
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
 
+  supplier       Supplier?           @relation(fields: [supplierId], references: [id])
   sale           Sale?
   purchases      Purchase[]
   purchaseMovements FinancialMovement[] @relation("MotorcyclePurchaseMovement")
 
   @@index([brand, model])
   @@index([status])
+  @@index([supplierId])
+  @@index([entryDate])
 }
 
 model Sale {
@@ -441,6 +455,7 @@ model Supplier {
 
   payables    AccountPayable[]
   purchases   Purchase[]
+  motorcycles Motorcycle[]
 
   @@index([name])
   @@index([isActive])

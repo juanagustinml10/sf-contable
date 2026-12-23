@@ -80,6 +80,90 @@ export type ClientDetailResponse = {
   }>;
 };
 
+export type MotorcycleStatus = "AVAILABLE" | "RESERVED" | "SOLD" | "INACTIVE";
+
+export type MotorcycleRow = {
+  id: string;
+  internalCode: string;
+  brand: string;
+  model: string;
+  year: number | null;
+  color: string | null;
+  displacement: string | null;
+  plate: string | null;
+  chassisNumber: string | null;
+  engineNumber: string | null;
+  condition: string;
+  status: MotorcycleStatus;
+  purchasePrice: number | null;
+  salePrice: number;
+  currency: "ARS" | "USD";
+  entryDate: string;
+  purchaseDate: string | null;
+  supplierId: string | null;
+  supplier: { id: string; name: string } | null;
+  hasPhoto: boolean;
+  photoUrl: string | null;
+  notes: string | null;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type MotorcycleStats = {
+  available: number;
+  reserved: number;
+  sold: number;
+  archived: number;
+  knownCapitalByCurrency: Array<{ currency: string; amount: number }>;
+  availableWithUnknownCost: number;
+};
+
+export type MotorcycleListResponse = {
+  items: MotorcycleRow[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  stats: MotorcycleStats;
+};
+
+export type MotorcycleDetailResponse = {
+  motorcycle: MotorcycleRow;
+  estimatedGrossProfit: {
+    amount: number;
+    currency: string;
+    comparable: boolean;
+    notes: string;
+  } | null;
+  additionalExpenses: unknown[];
+  purchases: Array<{
+    id: string;
+    description: string;
+    totalAmount: number;
+    currency: string;
+    purchaseDate: string;
+    status: string;
+  }>;
+  financialMovements: Array<{
+    id: string;
+    type: string;
+    direction: string;
+    amount: number;
+    currency: string;
+    occurredAt: string;
+    status: string;
+  }>;
+  saleRelationReady: boolean;
+  history: Array<{
+    id: string;
+    action: string;
+    summary: string;
+    createdAt: string;
+    actorName: string;
+  }>;
+};
+
 export type SupplierRow = {
   id: string;
   name: string;

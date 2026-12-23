@@ -11,7 +11,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Gestión comercial",
     items: [
       { label: "Clientes", href: "/clientes", icon: "Users", permission: "clients.read" },
-      { label: "Motos", href: "/motos", icon: "Bike", permission: "sales.read" },
+      { label: "Motos", href: "/motos", icon: "Bike", permission: "motorcycles.read" },
       { label: "Ventas", href: "/ventas", icon: "ReceiptText", permission: "sales.read" },
       { label: "Cuotas y cobranzas", href: "/cuotas-cobranzas", icon: "HandCoins", permission: "finance.read" },
       { label: "Proveedores", href: "/proveedores", icon: "Truck", permission: "suppliers.read" },

@@ -5,17 +5,17 @@ Proyecto independiente (no reutiliza repositorio, base de datos ni infraestructu
 
 ## Estado del proyecto
 
-**Etapa 3 implementada y verificada:** gestión completa de clientes y de proveedores/agencias, fichas individuales con cálculos sobre registros reales, portal del cliente con datos propios y aislamiento absoluto, además de la base de la Etapa 2 (PostgreSQL real, autenticación, roles/permisos y auditoría).
+**Etapa 4 implementada y verificada:** catálogo interno de motos exclusivamente administrativo (una unidad por registro), con ingreso/edición, precios en `Decimal`, costo de adquisición opcional, estados disponible/reservada/vendida, búsqueda y filtros, indicadores de capital conocido y costo desconocido, ficha individual con historial, fotografías protegidas y archivado no destructivo. Conserva la Etapa 3 (clientes, proveedores/agencias y portal del cliente aislado) y la base de la Etapa 2 (PostgreSQL real, autenticación, roles/permisos y auditoría).
 
-Los módulos operativos financieros (motos, ventas, financiaciones, cuotas, cobranzas, caja/bancos, cuentas por pagar, cheques, cambio de monedas, reportes, IA y WhatsApp automático) siguen siendo placeholders o muestran datos demostrativos claramente etiquetados; su implementación real corresponde a una etapa posterior y requiere autorización.
+Los módulos operativos financieros (ventas, financiaciones, cuotas, cobranzas, caja/bancos, cuentas por pagar, cheques, cambio de monedas, reportes, IA y WhatsApp automático) siguen siendo placeholders o muestran datos demostrativos claramente etiquetados; su implementación real corresponde a una etapa posterior y requiere autorización. El ingreso de motos **no genera movimientos financieros ni deudas**; las relaciones con `Sale`, `Purchase`, `AccountPayable` y `FinancialMovement` están preparadas para esas etapas.
 
 ## Tecnologías
 
 - **Frontend:** Next.js 15, React 19, TypeScript, Tailwind CSS, shadcn/ui (patrón de componentes), Recharts, Lucide React.
 - **Backend:** NestJS 10, TypeScript.
 - **Base de datos:** PostgreSQL 18 (independiente, `sf_motos_intelligence`).
-- **ORM / migraciones:** Prisma 6.
-- **Seguridad:** bcryptjs (12 rounds), cookies HttpOnly + SameSite, CSRF, HMAC-SHA256 para códigos de portal, SHA-256 para tokens de sesión.
+- **ORM / migraciones:** Prisma 6 (`20261222175506_etapa2_base`, `20261223000100_etapa3_gestion`, `20261223000200_etapa4_motos`).
+- **Seguridad:** bcryptjs (12 rounds), cookies HttpOnly + SameSite, CSRF, HMAC-SHA256 para códigos de portal, SHA-256 para tokens de sesión, fotografías validadas y servidas con autorización.
 
 ## Estructura del proyecto
 
@@ -33,6 +33,7 @@ SF CONTABLE/
 │   │   │   ├── ui/           # Componentes base (shadcn/ui)
 │   │   │   ├── layout/       # Sidebar, header, marca
 │   │   │   ├── dashboard/    # Componentes del dashboard
+│   │   │   ├── motorcycles/  # Diálogo de ingreso/edición de motos
 │   │   │   └── shared/       # Componentes reutilizables
 │   │   ├── lib/              # apiFetch, navegación, utilidades, datos demo
 │   │   └── types/            # Tipos TypeScript
@@ -45,7 +46,7 @@ SF CONTABLE/
 │   │   └── seed.ts           # Seed idempotente
 │   ├── src/
 │   │   ├── common/           # Prisma, guards, decorators, seguridad
-│   │   ├── modules/          # health, audit, auth, users, client-portal, clients, suppliers + esqueletos
+│   │   ├── modules/          # health, audit, auth, users, client-portal, clients, suppliers, motorcycles + esqueletos
 │   │   ├── app.module.ts
 │   │   └── main.ts
 │   ├── scripts/              # Harness aislado de pruebas de integración
@@ -131,6 +132,7 @@ El frontend hace rewrite de `/api/:path*` hacia `BACKEND_API_URL`, por lo que la
 - Frontend: http://localhost:3000 (redirige a `/acceso`)
 - Backend health: http://localhost:3001/api/health
 - Acceso administrativo inicial: el definido en `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` de tu `backend/.env` local (no incluir credenciales en el repositorio; cambiar en producción)
+- Catálogo interno: `/motos` (solo administración; sin tienda pública)
 - Portal cliente: crear un cliente en `/clientes` y copiar el código de 12 dígitos mostrado una sola vez; luego ingresar en `/acceso?modo=cliente`.
 
 ## Comandos útiles
@@ -155,9 +157,9 @@ npm test               # harness aislado: crea BD de pruebas, levanta backend pr
 npm run test:direct    # ejecuta suites contra un backend ya activo (TEST_API_BASE)
 ```
 
-> `npm test` usa la base separada `sf_motos_intelligence_test` (la recrea en cada corrida), credenciales y pepper de prueba, y reinicia el backend con un `RATE_LIMIT_NAMESPACE` distinto por suite. Nunca modifica la base operativa ni debilita el límite real de 10 intentos / 15 min por IP. La prueba 11 de Etapa 2 agota deliberadamente ese límite dentro de su proceso aislado.
+> `npm test` usa la base separada `sf_motos_intelligence_test` (la recrea en cada corrida), credenciales y pepper de prueba, y reinicia el backend con un `RATE_LIMIT_NAMESPACE` distinto por suite. Nunca modifica la base operativa ni debilita el límite real de 10 intentos / 15 min por IP. La prueba 11 de Etapa 2 agota deliberadamente ese límite dentro de su proceso aislado. Ejecuta 36 pruebas: 12 de Etapa 2, 12 de Etapa 3 y 12 de Etapa 4.
 
-## Endpoints disponibles (Etapas 2 y 3)
+## Endpoints disponibles (Etapas 2, 3 y 4)
 
 | Método | Ruta | Descripción | Permiso |
 | --- | --- | --- | --- |
@@ -187,7 +189,16 @@ npm run test:direct    # ejecuta suites contra un backend ya activo (TEST_API_BA
 | POST | `/api/client-auth/login` | Ingreso al portal por código de 12 dígitos | público + rate limit IP |
 | POST | `/api/client-auth/logout` | Cierre de sesión cliente | sesión cliente + CSRF |
 | GET | `/api/client-auth/me` | Datos personales reales del cliente autenticado | sesión cliente |
-| GET | `/api/client-auth/summary` | Secciones de operaciones/cuotas/pagos/deudas del cliente autenticado (vacías hasta Etapa 4) | sesión cliente |
+| GET | `/api/client-auth/summary` | Secciones de operaciones/cuotas/pagos/deudas del cliente autenticado (vacías hasta etapas financieras) | sesión cliente |
+| GET | `/api/motorcycles` | Listar/buscar/filtrar/paginar motos (`q`, `status`, `supplierId`, `page`, `limit`) + indicadores | `motorcycles.read` |
+| POST | `/api/motorcycles` | Ingresar unidad individual (código interno automático; sin movimientos financieros) | `motorcycles.write` |
+| GET | `/api/motorcycles/:id` | Ficha: datos, costos, ganancia bruta estimada si es comparable, relaciones e historial | `motorcycles.read` |
+| PATCH | `/api/motorcycles/:id` | Editar datos y precios de referencia (nunca estado `SOLD`) | `motorcycles.write` |
+| GET | `/api/motorcycles/:id/photo` | Fotografía protegida (JPG/PNG/WebP, máx. 2 MB) | `motorcycles.read` |
+| POST | `/api/motorcycles/:id/reserve` | Reservar unidad disponible | `motorcycles.write` |
+| POST | `/api/motorcycles/:id/release-reservation` | Liberar reserva | `motorcycles.write` |
+| POST | `/api/motorcycles/:id/archive` | Archivar sin perder historial | `motorcycles.write` |
+| POST | `/api/motorcycles/:id/restore` | Reactivar como disponible | `motorcycles.write` |
 
 Todos los endpoints administrativos de escritura exigen CSRF (`x-csrf-token`) además de sesión y permiso.
 
@@ -195,7 +206,7 @@ Todos los endpoints administrativos de escritura exigen CSRF (`x-csrf-token`) ad
 
 - **ADMIN:** acceso completo (todos los permisos, incluidos `suppliers.read` y `suppliers.write`).
 - **EMPLEADO:** `dashboard.read`, `clients.*`, `suppliers.read`, `suppliers.write`, `sales.*`, `finance.*`.
-- **CONSULTA:** solo lectura (`dashboard.read`, `clients.read`, `suppliers.read`, `sales.read`, `finance.read`).
+- **CONSULTA:** solo lectura (`dashboard.read`, `clients.read`, `suppliers.read`, `motorcycles.read`, `sales.read`, `finance.read`).
 
 Los permisos se validan en el backend en cada endpoint (`AdminSessionGuard` + `CsrfGuard` + `PermissionsGuard`). El frontend filtra navegación y acciones para evitar accesos innecesarios, pero no es la única barrera. Se impide desactivar o quitar el rol al último administrador activo.
 
@@ -206,7 +217,8 @@ Los permisos se validan en el backend en cada endpoint (`AdminSessionGuard` + `C
 - Protección CSRF mediante cookie no HttpOnly y header `x-csrf-token` validado contra hash almacenado en sesión.
 - Bloqueo temporal de cuentas administrativas tras intentos fallidos; rate limit por IP en el portal cliente.
 - Código privado de cliente: 12 dígitos criptográficos, único, no consecutivo, independiente del ID, almacenado como HMAC-SHA256 con pepper; se entrega una sola vez y nunca aparece en URL, logs ni auditoría.
-- `AuditLog` registra autenticación, administración de usuarios, altas/ediciones/archivados/reactivaciones de clientes y proveedores, y regeneración/revocación de códigos, excluyendo contraseñas, códigos y tokens.
+- `AuditLog` registra autenticación, administración de usuarios, altas/ediciones/archivados/reactivaciones de clientes, proveedores y motos, reservas y liberación de reservas, y regeneración/revocación de códigos, excluyendo contraseñas, códigos y tokens.
+- Fotografías de motos: validación de MIME y firma binaria (JPG/PNG/WebP), máximo 2 MB, almacenamiento fuera de `public/` en `backend/storage/motorcycles` y entrega únicamente vía endpoint autorizado (`Cache-Control: private, no-store`).
 - El archivado nunca elimina registros vinculados a operaciones financieras: marca `status`/`isActive`, guarda `archivedAt` y revoca sesiones/código en clientes.
 - Las sumatorias financieras se agrupan por moneda (`ARS`/`USD`) con `Decimal`; sin operaciones reales se muestran estados vacíos, nunca saldos demostrativos.
 
@@ -215,6 +227,7 @@ Los permisos se validan en el backend en cada endpoint (`AdminSessionGuard` + `C
 - Identidad basada en el logo real de SF MOTOS (`frontend/public/logo-sf-motos.jpeg`).
 - Mobile-first: navegación compacta en móvil y sidebar en escritorio, tablas adaptadas a tarjetas.
 - Dashboard mantiene **datos de demostración claramente etiquetados**; el portal del cliente muestra únicamente sus datos personales reales y secciones financieras vacías hasta integrar los módulos financieros.
+- `/motos` y `/motos/[id]` son mobile-first (tarjetas en móvil, tabla en escritorio), con botón principal «Ingresar moto», buscador, filtros, estados diferenciados por color y alerta visible de unidades con costo de adquisición desconocido.
 
 ## Reglas financieras preparadas (sin lógica operativa aún)
 
@@ -223,11 +236,12 @@ Los permisos se validan en el backend en cada endpoint (`AdminSessionGuard` + `C
 - Separación entre efectivo disponible, capital invertido en motos, cuentas por cobrar y por pagar; cheques pendientes no computan como dinero bancario disponible; transferencias entre cuentas propias no son ingresos ni egresos operativos.
 - Pendientes de configuración definitiva: recargos por cuotas vencidas, modalidad de financiación y cotización USD (modelados como campos/`SystemSetting`, sin reglas hardcodeadas).
 
-## Próxima etapa (Etapa 4, pendiente de autorización)
+## Próxima etapa (Etapa 5, pendiente de autorización)
 
-- Alta/edición de motos y compras a proveedores.
-- Ventas, financiaciones, cuotas, pagos e imputaciones.
+- Ventas seleccionando una moto disponible del catálogo: carga automática del precio de referencia y precio final acordado editable (descuentos/aumentos), conservando ambos valores en el historial sin alterar el precio del catálogo.
+- Estado `SOLD` establecido únicamente por venta confirmada; `Sale.motorcycleId` único impide venta duplicada.
+- Compras a proveedores: pagadas totalmente (egreso), parcialmente (egreso + deuda), a crédito (cuenta por pagar) y stock inicial (sin egresos duplicados).
+- Financiaciones, cuotas, pagos e imputaciones.
 - Caja/bancos, movimientos reales, arqueos, cheques, cuentas por pagar y cambio de monedas.
-- Auditoría financiera transaccional con reversiones.
-- Datos financieros reales en dashboard y portal cliente.
+- Auditoría financiera transaccional con reversiones, gastos adicionales por moto, datos financieros reales en dashboard y portal cliente.
 - Notificaciones WhatsApp, predicción de flujo de caja, asistente IA, reportes y exportaciones.

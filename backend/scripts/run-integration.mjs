@@ -161,6 +161,7 @@ try {
   await prepareTestDatabase();
   await runSuite('etapa2.integration.mjs', `etapa2-${RUN_ID}`);
   await runSuite('etapa3.integration.mjs', `etapa3-${RUN_ID}`);
+  await runSuite('etapa4.integration.mjs', `etapa4-${RUN_ID}`);
   console.log('\nTodas las suites de integración pasaron contra la base de pruebas aislada.');
 } catch (e) {
   console.error('\nFallo la ejecución de pruebas de integración.');
