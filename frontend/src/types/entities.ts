@@ -129,6 +129,7 @@ export type MotorcycleListResponse = {
 };
 
 export type MotorcycleDetailResponse = {
+  saleOperation: { id: string; saleNumber: string; finalPrice: number; totalCollected: number; grossProfit: number | null; currency: string } | null;
   motorcycle: MotorcycleRow;
   estimatedGrossProfit: {
     amount: number;
@@ -136,7 +137,7 @@ export type MotorcycleDetailResponse = {
     comparable: boolean;
     notes: string;
   } | null;
-  additionalExpenses: unknown[];
+  additionalExpenses: Array<{ id: string; description: string; amount: number; currency: string; occurredAt: string; reversed: boolean; movementId: string | null }>;
   purchases: Array<{
     id: string;
     description: string;
@@ -184,6 +185,7 @@ export type SupplierRow = {
 export type SupplierDetailResponse = {
   supplier: SupplierRow;
   financialModulePending: boolean;
+  totalPaidByCurrency: Array<{ currency: string; amount: number }>;
   totalsByCurrency: Array<{ currency: string; totalPurchases: number; pendingDebt: number }>;
   motorcyclesPurchased: Array<{
     purchaseId: string;
@@ -200,7 +202,7 @@ export type SupplierDetailResponse = {
       plate: string | null;
     } | null;
   }>;
-  paymentsMade: unknown[];
+  paymentsMade: Array<{ id: string; amount: number; currency: string; paidAt: string; description: string; accountName: string }>;
   nextDueDates: Array<{
     id: string;
     description: string;

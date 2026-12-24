@@ -6,7 +6,7 @@ export class HealthService {
     return {
       ok: true,
       service: 'sf-motos-intelligence-api',
-      stage: 'etapa-6',
+      stage: 'etapa-7',
       timestamp: new Date().toISOString(),
     };
   }

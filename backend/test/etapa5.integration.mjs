@@ -16,10 +16,11 @@ function localEnv(key) {
 const ADMIN_EMAIL = process.env.TEST_ADMIN_EMAIL || localEnv('BOOTSTRAP_ADMIN_EMAIL');
 const ADMIN_PASSWORD = process.env.TEST_ADMIN_PASSWORD || localEnv('BOOTSTRAP_ADMIN_PASSWORD');
 let adminCookie=''; let adminCsrf='';
+let cashAccount, bankAccount, walletAccount;
 const created = { clients:[], motos:[], sales:[], payments:[] };
 function parseCookies(res){ const raw=res.headers.getSetCookie?res.headers.getSetCookie():[]; const map={}; for(const line of raw){ const [kv]=line.split(';'); const idx=kv.indexOf('='); if(idx!==-1) map[kv.slice(0,idx).trim()]=kv.slice(idx+1).trim(); } return map; }
 function cookieHeader(c){ return Object.entries(c).map(([k,v])=>`${k}=${v}`).join('; '); }
-async function req(path,{method='GET',body,cookie='',csrf=''}={}){ const headers={}; if(body!==undefined) headers['Content-Type']='application/json'; if(cookie) headers.Cookie=cookie; if(csrf) headers['x-csrf-token']=csrf; const res=await fetch(`${BASE}${path}`,{method,headers,body:body!==undefined?JSON.stringify(body):undefined}); let data=null; try{data=await res.json();}catch{data=null;} return {status:res.status,data,cookies:parseCookies(res)}; }
+async function req(path,{method='GET',body,cookie='',csrf=''}={}){ if (path === '/sales' && body) for (const key of ['cashPayment', 'downPaymentPayment']) if (body[key]) body[key].accountId = body[key].method === 'CHECK' ? walletAccount : body[key].method === 'CASH' ? cashAccount : bankAccount; if (path.endsWith('/confirm-collection')) body.accountId = bankAccount; const headers={}; if(body!==undefined) headers['Content-Type']='application/json'; if(cookie) headers.Cookie=cookie; if(csrf) headers['x-csrf-token']=csrf; const res=await fetch(`${BASE}${path}`,{method,headers,body:body!==undefined?JSON.stringify(body):undefined}); let data=null; try{data=await res.json();}catch{data=null;} return {status:res.status,data,cookies:parseCookies(res)}; }
 async function login(email,password){ const r=await req('/auth/login',{method:'POST',body:{email,password}}); assert.equal(r.status,201, JSON.stringify(r.data)); return {cookie:cookieHeader(r.cookies),csrf:r.cookies.sfm_csrf||r.data?.csrfToken||''}; }
 const today = () => new Date().toISOString().slice(0,10);
 const money = (v)=>Number(Number(v).toFixed(2));
@@ -27,9 +28,16 @@ const money = (v)=>Number(Number(v).toFixed(2));
 test('0. prerequisitos', async () => {
   const h = await req('/health'); assert.equal(h.status,200);
   const a = await login(ADMIN_EMAIL, ADMIN_PASSWORD); adminCookie=a.cookie; adminCsrf=a.csrf;
+  for (const [type, name] of [['CASH', 'Contado'], ['BANK', 'Banco'], ['CHECK_WALLET', 'Cartera']]) {
+    const r = await req('/finance/accounts', { method: 'POST', cookie: adminCookie, csrf: adminCsrf, body: { name: `Regresión ventas ${name}`, type, currency: 'ARS', openingBalance: '0', openingDate: today() } });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    if (type === 'CASH') cashAccount = r.data.id;
+    if (type === 'BANK') bankAccount = r.data.id;
+    if (type === 'CHECK_WALLET') walletAccount = r.data.id;
+  }
 });
 
-test('1. venta de contado crea venta confirmada y pago confirmado, sin movimientos financieros', async () => {
+test('1. regresión contado: venta y pago confirmados con un ingreso financiero', async () => {
   const suffix = Date.now();
   const client = await req('/clients', { method:'POST', cookie:adminCookie, csrf:adminCsrf, body:{ firstName:'Venta', lastName:'Contado', documentNumber:`8${String(suffix).slice(-8)}`, phone:'1123456789', address:'Calle de pruebas 123' } });
   assert.equal(client.status, 201, JSON.stringify(client.data));
@@ -44,7 +52,7 @@ test('1. venta de contado crea venta confirmada y pago confirmado, sin movimient
   assert.equal(sale.data.payments.length, 1);
   assert.equal(sale.data.payments[0].status,'CONFIRMED');
   const fm = await prisma.financialMovement.count({ where: { paymentId: sale.data.payments[0].id } });
-  assert.equal(fm, 0);
+  assert.equal(fm, 1);
 });
 
 test('2. venta financiada crea cuotas y anticipo pendiente por cheque', async () => {
@@ -61,10 +69,10 @@ test('2. venta financiada crea cuotas y anticipo pendiente por cheque', async ()
   assert.equal(sale.data.payments[0].status,'PENDING_COLLECTION');
   assert.equal(sale.data.payments[0].check.status,'PENDING');
   const fm = await prisma.financialMovement.count({ where: { paymentId: sale.data.payments[0].id } });
-  assert.equal(fm, 0);
+  assert.equal(fm, 1); // Custodia no disponible, no cobro.
 });
 
-test('3. confirmar cobranza de cheque actualiza pago/cuotas sin movimiento financiero', async () => {
+test('3. confirmar cheque actualiza pago y traslada cartera a banco', async () => {
   const suffix = Date.now()+2;
   const client = await req('/clients', { method:'POST', cookie:adminCookie, csrf:adminCsrf, body:{ firstName:'Cobro', lastName:'Cheque', documentNumber:`6${String(suffix).slice(-8)}`, phone:'1123456789', address:'Calle de pruebas 123' } });
   created.clients.push(client.data.client.id);
@@ -80,7 +88,7 @@ test('3. confirmar cobranza de cheque actualiza pago/cuotas sin movimiento finan
   assert.equal(detail.data.payments[0].status,'CONFIRMED');
   assert.equal(detail.data.payments[0].check.status,'CLEARED');
   const fm = await prisma.financialMovement.count({ where: { paymentId } });
-  assert.equal(fm, 0); // Etapa 5 no crea movimientos financieros
+  assert.equal(fm, 3); // Custodia + salida de cartera + ingreso bancario.
 });
 
 test('4. anular pago revierte imputación y no permite anular venta con pagos activos', async () => {

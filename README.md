@@ -5,16 +5,16 @@ Proyecto independiente (no reutiliza repositorio, base de datos ni infraestructu
 
 ## Estado del proyecto
 
-**Etapa 6: finanzas manuales implementadas.** Cuentas ARS/USD, apertura auditable, ingresos/egresos, transferencias atómicas, categorías, deudas con pagos parciales, cheques manuales, apertura/cierre de caja, resumen real, comprobantes protegidos y reversiones sin editar el libro financiero. Conserva clientes, proveedores, motos, ventas, cuotas, cobranzas y portal de las etapas aprobadas. Ver [entrega y operación de Etapa 6](docs/etapa6-finanzas.md).
+**Etapa 7: integración comercial y financiera.** Ventas y cobranzas impactan únicamente el dinero cobrado; adquisiciones pagadas/parciales/a crédito, proveedores, cheques, costos directos y reversiones usan el servicio financiero central. Se conserva la arquitectura, seguridad y diseño de las etapas anteriores. Ver [contratos y operación de Etapa 7](docs/etapa7-integracion.md) y [base financiera de Etapa 6](docs/etapa6-finanzas.md).
 
-**Etapa 7 NO habilitada:** ventas, cobranzas y compras no generan asientos financieros automáticos. Los cheques de ventas existentes se visualizan sin duplicarlos; continúan gestionándose desde Ventas hasta su integración conciliada. No hay importación retrospectiva. Cambio de monedas, reportes avanzados, IA y WhatsApp automático siguen pendientes. El ingreso de motos y el stock inicial no producen egresos ni deudas automáticos.
+**Sin importación retrospectiva:** los históricos requieren conciliación administrativa explícita en `/conciliacion`, sin alterar el libro existente. El stock inicial no produce egresos ni deudas. No hay conversiones ARS/USD, intereses automáticos, IA ni WhatsApp automático. **Etapa 8 no autorizada ni iniciada.**
 
 ## Tecnologías
 
 - **Frontend:** Next.js 15, React 19, TypeScript, Tailwind CSS, shadcn/ui (patrón de componentes), Recharts, Lucide React.
 - **Backend:** NestJS 10, TypeScript.
 - **Base de datos:** PostgreSQL 18 (independiente, `sf_motos_intelligence`).
-- **ORM / migraciones:** Prisma 6; migraciones versionadas hasta `20261223000600_etapa6_integridad` (incluye ventas de Etapa 5 e infraestructura financiera de Etapa 6).
+- **ORM / migraciones:** Prisma 6; migraciones versionadas hasta `20261223000700_etapa7_integracion`, sin contabilización histórica automática.
 - **Seguridad:** bcryptjs (12 rounds), cookies HttpOnly + SameSite, CSRF, HMAC-SHA256 para códigos de portal, SHA-256 para tokens de sesión, fotografías validadas y servidas con autorización.
 
 ## Estructura del proyecto
@@ -153,12 +153,12 @@ npm run start:dev      # desarrollo (watch)
 npm run build          # compilar
 npm run start:prod     # ejecutar dist
 npm run prisma:seed    # seed idempotente
-npm test               # harness aislado: recrea SOLO la BD de pruebas y ejecuta Etapas 2 a 6
+npm test               # compila y ejecuta Etapas 2 a 7 SOLO en la BD de pruebas
 npm run test:browser   # las mismas suites + Chromium móvil/escritorio (frontend de prueba en 3003)
 npm run test:direct    # ejecuta suites contra un backend ya activo (TEST_API_BASE)
 ```
 
-> `npm test` usa la base separada `sf_motos_intelligence_test` (la recrea en cada corrida), credenciales y pepper de prueba, y reinicia el backend con un `RATE_LIMIT_NAMESPACE` distinto por suite. Nunca modifica la base operativa ni debilita los límites de autenticación. Ejecuta 72 pruebas: las 39 anteriores, 5 de Etapa 5 y 28 de Etapa 6. Las fotografías y comprobantes usan carpetas temporales independientes. Para los 6 flujos adicionales de navegador, instalar antes Chromium con `cd frontend; npx playwright install chromium` y ejecutar `npm run test:browser` desde `backend`. No ejecutar dos harness simultáneamente.
+> `npm test` usa exclusivamente `sf_motos_intelligence_test` (la recrea), credenciales, limitadores y archivos aislados. Incluye todas las regresiones anteriores y la suite Etapa 7. Los contratos de las pruebas antiguas de «sin integración» se actualizaron al nuevo impacto contable autorizado, sin omitir sus flujos. `npm run test:browser` añade Chromium móvil/escritorio para Etapas 6 y 7. Instalar antes Chromium desde `frontend` con `npx playwright install chromium`. No ejecutar dos harness simultáneamente.
 
 ## Endpoints disponibles (Etapas 2, 3 y 4)
 
@@ -184,7 +184,7 @@ Los endpoints financieros, permisos y contratos de la Etapa 6 se detallan en [do
 | POST | `/api/clients/:id/access-code` | Regenerar código de 12 dígitos (se muestra una vez) | `clients.manage_access` |
 | POST | `/api/clients/:id/access-code/revoke` | Revocar acceso y cerrar sesiones | `clients.manage_access` |
 | GET | `/api/suppliers` | Listar/buscar/filtrar/paginar proveedores y agencias | `suppliers.read` |
-| GET | `/api/suppliers/:id` | Ficha con secciones preparadas (compras, totales, pagos, deuda y vencimientos) | `suppliers.read` |
+| GET | `/api/suppliers/:id` | Ficha integrada: compras, totales por moneda, pagos, deuda y vencimientos | `suppliers.read` |
 | POST | `/api/suppliers` | Crear proveedor (CUIT opcional y único) | `suppliers.write` |
 | PATCH | `/api/suppliers/:id` | Editar proveedor | `suppliers.write` |
 | POST | `/api/suppliers/:id/archive` | Archivar sin borrar historial | `suppliers.write` |
@@ -192,9 +192,9 @@ Los endpoints financieros, permisos y contratos de la Etapa 6 se detallan en [do
 | POST | `/api/client-auth/login` | Ingreso al portal por código de 12 dígitos | público + rate limit IP |
 | POST | `/api/client-auth/logout` | Cierre de sesión cliente | sesión cliente + CSRF |
 | GET | `/api/client-auth/me` | Datos personales reales del cliente autenticado | sesión cliente |
-| GET | `/api/client-auth/summary` | Secciones de operaciones/cuotas/pagos/deudas del cliente autenticado (vacías hasta etapas financieras) | sesión cliente |
+| GET | `/api/client-auth/summary` | Operaciones, cuotas, pagos y deuda reales del cliente autenticado | sesión cliente |
 | GET | `/api/motorcycles` | Listar/buscar/filtrar/paginar motos (`q`, `status`, `supplierId`, `page`, `limit`) e indicadores globales | `motorcycles.read` |
-| POST | `/api/motorcycles` | Ingresar unidad individual (código interno automático; sin movimientos financieros) | `motorcycles.write` |
+| POST | `/api/motorcycles` | Ingresar unidad y adquisición; stock inicial sin egreso | `motorcycles.write` + permisos financieros para compras |
 | GET | `/api/motorcycles/:id` | Ficha: datos, costos, ganancia bruta estimada si es comparable, relaciones e historial con valores anteriores y nuevos | `motorcycles.read` |
 | PATCH | `/api/motorcycles/:id` | Editar datos y precios de referencia (nunca estado `SOLD`) | `motorcycles.write` |
 | GET | `/api/motorcycles/:id/photo` | Fotografía protegida (JPG/PNG/WebP, máx. 2 MiB) | `motorcycles.read` |
@@ -229,7 +229,7 @@ Los permisos se validan en el backend en cada endpoint (`AdminSessionGuard` + `C
 
 - Identidad basada en el logo real de SF MOTOS (`frontend/public/logo-sf-motos.jpeg`).
 - Mobile-first: navegación compacta en móvil y sidebar en escritorio, tablas adaptadas a tarjetas.
-- Dashboard mantiene **datos de demostración claramente etiquetados**; el portal del cliente muestra únicamente sus datos personales reales y secciones financieras vacías hasta integrar los módulos financieros.
+- Dashboard mantiene **datos de demostración claramente etiquetados**; el portal del cliente muestra exclusivamente sus operaciones, cuotas, pagos y deuda reales.
 - `/motos` y `/motos/[id]` son mobile-first (tarjetas en móvil, tabla en escritorio), con botón principal «Ingresar moto», buscador, filtros, estados diferenciados por color y alerta visible de unidades con costo de adquisición desconocido.
 
 ## Reglas financieras vigentes
@@ -239,8 +239,10 @@ Los permisos se validan en el backend en cada endpoint (`AdminSessionGuard` + `C
 - Separación entre efectivo disponible, capital invertido en motos, cuentas por cobrar y por pagar; cheques pendientes no computan como dinero bancario disponible; transferencias entre cuentas propias no son ingresos ni egresos operativos.
 - Pendientes de configuración definitiva: recargos por cuotas vencidas, modalidad de financiación y cotización USD (modelados como campos/`SystemSetting`, sin reglas hardcodeadas).
 
-## Próxima etapa (Etapa 7, pendiente de autorización)
+## Operación integrada y próximos pasos
 
-- Integrar cobros confirmados, compras pagadas/financiadas y sus reversiones con el servicio financiero centralizado.
-- Conciliar explícitamente históricos, cuentas iniciales, cartera y cheques de ventas para no duplicar capital.
-- Mantener stock inicial sin egresos retrospectivos. No activar estas integraciones sin autorización.
+- Las ventas y cobros requieren cuenta compatible e idempotencia persistente. El cheque ingresa a cartera; la deuda se reduce al acreditarse en banco.
+- Adquisición: seleccionar stock inicial, pagada, parcial o a crédito. Compra con deuda genera una obligación; pagarla produce un solo egreso.
+- Históricos: conciliar cuenta, evidencia y tratamiento (apertura, movimiento existente o faltante confirmado). Nunca volver a ingresar dinero ya incluido.
+- La anulación de venta exige revertir primero los pagos; libera la unidad conservando todas las operaciones anteriores.
+- Etapa 8 permanece fuera de alcance hasta autorización expresa.

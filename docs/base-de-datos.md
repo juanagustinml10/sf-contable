@@ -1,14 +1,16 @@
 # Base de datos — SF MOTOS Intelligence
 
-Estado actual: [Etapa 6 — migraciones e integridad](etapa6-finanzas.md). Las verificaciones históricas de abajo corresponden a etapas anteriores.
+Estado actual: [Etapa 7 — migraciones e integración](etapa7-integracion.md). Las verificaciones históricas de abajo corresponden a etapas anteriores.
 
 > Fuente de verdad: `backend/prisma/schema.prisma`  
 > Motor: **PostgreSQL** · Base de datos independiente: `sf_motos_intelligence`  
-> Migraciones versionadas hasta `20261223000600_etapa6_integridad`.
+> Migraciones versionadas hasta `20261223000700_etapa7_integracion`.
 > Base de pruebas separada: `sf_motos_intelligence_test` (gestionada por `backend/scripts/run-integration.mjs`)  
 > ORM: Prisma 6 · IDs: `UUID` (`@db.Uuid`) · Montos: `Decimal(14,2)` / `Decimal(14,6)` · Monedas: `ARS` / `USD`.
 
 ## Verificación real
+
+Etapa 7 incorpora `MotorcycleCost`, `OperationReconciliation`, `Payment.purpose/targetInstallmentId`, `AccountPayable.purchaseId` y `Check.payableId`. Los índices parciales de SQL limitan una venta activa por unidad y un ingreso de cobro por pago. Conciliaciones, costos y libro conservan triggers de inmutabilidad. La migración no crea dinero histórico; se verifican hashes de registros y saldos antes/después con `backend/scripts/financial-state.mjs`.
 
 - Migración aplicada con `npx prisma migrate deploy`.
 - Cliente generado con `npx prisma generate`.

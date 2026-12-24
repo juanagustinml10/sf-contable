@@ -29,7 +29,7 @@ export class SalesController {
   }
 
   @Post()
-  @RequirePermissions('sales.write')
+  @RequirePermissions('sales.write', 'finance.movements.write')
   create(@Body() dto: CreateSaleDto, @CurrentAdmin() admin: AdminAuthUser, @Req() req: Request) {
     return this.salesService.create(dto, admin.id, req.ip, req.header('user-agent'));
   }
@@ -50,14 +50,14 @@ export class SalesController {
 
   @Post('payments/:paymentId/void')
   @HttpCode(200)
-  @RequirePermissions('sales.write')
+  @RequirePermissions('sales.write', 'finance.movements.write')
   voidPayment(@Param('paymentId', ParseUUIDPipe) paymentId: string, @Body() dto: VoidPaymentDto, @CurrentAdmin() admin: AdminAuthUser, @Req() req: Request) {
     return this.salesService.voidPayment(paymentId, dto, admin.id, req.ip, req.header('user-agent'));
   }
 
   @Post('payments/:paymentId/confirm-collection')
   @HttpCode(200)
-  @RequirePermissions('sales.write')
+  @RequirePermissions('sales.write', 'finance.checks.write', 'finance.movements.write')
   confirmCollection(@Param('paymentId', ParseUUIDPipe) paymentId: string, @Body() dto: ConfirmCollectionDto, @CurrentAdmin() admin: AdminAuthUser, @Req() req: Request) {
     return this.salesService.confirmCollection(paymentId, dto, admin.id, req.ip, req.header('user-agent'));
   }
@@ -76,7 +76,7 @@ export class SalesController {
   }
 
   @Post(':id/payments')
-  @RequirePermissions('sales.write')
+  @RequirePermissions('sales.write', 'finance.movements.write')
   registerPayment(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RegisterPaymentDto, @CurrentAdmin() admin: AdminAuthUser, @Req() req: Request) {
     return this.salesService.registerPayment(id, dto, admin.id, req.ip, req.header('user-agent'));
   }

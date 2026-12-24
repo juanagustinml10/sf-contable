@@ -24,6 +24,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Cuentas por pagar", href: "/cuentas-por-pagar", icon: "FileClock", permission: "finance.payables.read" },
       { label: "Caja y bancos", href: "/caja-bancos", icon: "Landmark", permission: "finance.accounts.read" },
       { label: "Cheques", href: "/cheques", icon: "ScrollText", permission: "finance.checks.read" },
+      { label: "Conciliación", href: "/conciliacion", icon: "ArrowLeftRight", permission: "finance.movements.read" },
       { label: "Cambio de monedas", href: "/cambio-monedas", icon: "CircleDollarSign", permission: "finance.read" },
     ],
   },

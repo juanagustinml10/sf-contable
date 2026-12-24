@@ -49,6 +49,10 @@ export class SaleInstallmentInputDto {
 }
 
 export class SalePaymentInputDto {
+  @IsOptional()
+  @IsUUID('4')
+  accountId?: string;
+
   @IsIn(['CASH', 'BANK_TRANSFER', 'CHECK'], { message: 'Medio de pago no válido para esta operación.' })
   method!: 'CASH' | 'BANK_TRANSFER' | 'CHECK';
 

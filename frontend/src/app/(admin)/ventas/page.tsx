@@ -15,6 +15,7 @@ import { Pagination } from "@/components/shared/pagination";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/utils";
 import { useAdminAuth } from "@/components/auth/auth-provider";
+import { AccountSelect, useOperationKey } from "@/components/finance/account-select";
 
 type SaleRow = {
   id: string; saleNumber: string; saleDate: string; type: "CASH" | "FINANCED"; status: string; currency: "ARS" | "USD";
@@ -207,7 +208,7 @@ export default function VentasPage() {
                 <Info label="Saldo" value={formatMoney(detail.totals.balance, detail.sale.currency)} />
               </div>
               {detail.pricing.costWarning && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 flex gap-2"><AlertTriangle className="h-4 w-4 mt-0.5" />El precio final es inferior al costo de adquisición conocido.</div>}
-              {detail.pricing.purchasePrice !== null && <p className="text-xs text-ink-muted">Ganancia bruta estimada: {formatMoney(detail.pricing.grossProfit ?? 0, detail.sale.currency)} (referencia interna).</p>}
+              <p className="text-xs text-ink-muted">Ganancia comercial bruta: {detail.pricing.grossProfit === null ? 'No calculable: costo desconocido o monedas no comparables' : formatMoney(detail.pricing.grossProfit, detail.sale.currency)}. No equivale al dinero cobrado.</p>
               {detail.sale.status === "CANCELLED" && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">Venta anulada. {detail.sale.cancelReason ? `Motivo: ${detail.sale.cancelReason}` : ""}</div>}
 
               {detail.installments?.length > 0 && (
@@ -236,7 +237,8 @@ export default function VentasPage() {
                         <div className="flex flex-wrap gap-2">
                           {p.proofUrl && <a className="text-xs text-brand underline" href={`/api${p.proofUrl}`} target="_blank" rel="noreferrer">Comprobante</a>}
                           {p.check?.photoUrl && <a className="text-xs text-brand underline" href={`/api${p.check.photoUrl}`} target="_blank" rel="noreferrer">Foto cheque</a>}
-                          {canWrite && p.status === "PENDING_COLLECTION" && <Button size="sm" variant="outline" onClick={async () => { try { await apiFetch(`/sales/payments/${p.id}/confirm-collection`, { method: "POST", body: JSON.stringify({}) }); await openDetail(detail.sale.id); await load(); } catch (e: any) { setNotice({ type: "error", message: e.message }); } }}>Confirmar cobro</Button>}
+                          {canWrite && p.status === "PENDING_COLLECTION" && <ConfirmCheck payment={p} onDone={async () => { await openDetail(detail.sale.id); await load(); }} onError={message => setNotice({ type: 'error', message })} />}
+                          {canWrite && p.check && p.status !== 'VOIDED' && <Button size="sm" variant="outline" onClick={async () => { const reason = window.prompt('Motivo de rechazo del cheque:'); if (!reason?.trim()) return; try { await apiFetch(`/finance/checks/${p.check.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'REJECTED', reason }) }); await openDetail(detail.sale.id); await load(); } catch (e: any) { setNotice({ type: 'error', message: e.message }); } }}>Rechazar cheque</Button>}
                           {canWrite && p.status !== "VOIDED" && <Button size="sm" variant="ghost" onClick={async () => { const reason = window.prompt("Motivo de anulación/reversión:") ?? undefined; if (reason === undefined) return; try { await apiFetch(`/sales/payments/${p.id}/void`, { method: "POST", body: JSON.stringify({ reason: reason || null }) }); await openDetail(detail.sale.id); await load(); } catch (e: any) { setNotice({ type: "error", message: e.message }); } }}>Anular</Button>}
                         </div>
                       </div>
@@ -262,10 +264,21 @@ export default function VentasPage() {
 function Info({ label, value }: { label: string; value: string }) {
   return <div><p className="text-xs text-ink-muted">{label}</p><p className="font-medium text-ink">{value}</p></div>;
 }
+
+function ConfirmCheck({ payment, onDone, onError }: { payment: any; onDone: () => Promise<void>; onError: (message: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [accountId, setAccountId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const keyed = useOperationKey(open);
+  return <><Button size="sm" variant="outline" onClick={() => setOpen(true)}>Confirmar cobro</Button><Dialog open={open} onOpenChange={setOpen}><DialogContent><DialogHeader><DialogTitle>Acreditar cheque</DialogTitle><DialogDescription>{formatMoney(payment.amount, payment.currency)} · Se trasladará de cartera a banco y se confirmará la cobranza una sola vez.</DialogDescription></DialogHeader><AccountSelect value={accountId} onChange={setAccountId} currency={payment.currency} method="BANK_TRANSFER" /><Button disabled={!accountId || saving} onClick={async () => { setSaving(true); try { await apiFetch(`/sales/payments/${payment.id}/confirm-collection`, { method: 'POST', body: JSON.stringify(keyed({ accountId })) }); setOpen(false); await onDone(); } catch (e: any) { onError(e.message); } finally { setSaving(false); } }}>Confirmar acreditación</Button></DialogContent></Dialog></>;
+}
 // Continue in next chunk by appending components
 // (components below)
 
 function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOpenChange: (v: boolean) => void; onSaved: (sale: any) => void }) {
+  const [cashAccount, setCashAccount] = useState("");
+  const [dpAccount, setDpAccount] = useState("");
+  const keyed = useOperationKey(open);
   const [options, setOptions] = useState<{ clients: OptionClient[]; motorcycles: OptionMoto[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -296,6 +309,7 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
 
   useEffect(() => {
     if (!open) return;
+    setClientId(''); setMotorcycleId(''); setType('CASH'); setFinalPrice(''); setNotes(''); setDownPayment('0'); setPlan([]); setCashAmount(''); setCashAccount(''); setDpAccount(''); setCashMethod('CASH'); setDpMethod('CASH'); setCollectDownPayment(false); setCashRef(''); setCashProof(''); setCheckNumber(''); setCheckBank(''); setCheckPhoto(''); setDpCheckNumber(''); setDpCheckBank(''); setDpCheckPhoto('');
     setLoading(true); setError(null);
     apiFetch<{ clients: OptionClient[]; motorcycles: OptionMoto[] }>("/sales/options")
       .then((d) => setOptions(d))
@@ -335,11 +349,11 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
       setSaving(true);
       const payload: any = {
         clientId, motorcycleId, type, currency: selectedMoto?.currency || "ARS", finalPrice, saleDate, notes: notes || null,
-        idempotencyKey: crypto.randomUUID(),
       };
       if (type === "CASH") {
         if (cashAmount && Number(cashAmount) > 0) {
           payload.cashPayment = {
+            accountId: cashAccount,
             method: cashMethod, currency: selectedMoto?.currency || "ARS", amount: cashAmount, paidAt: cashPaidAt, reference: cashRef || null, notes: null,
             ...(cashMethod === "BANK_TRANSFER" ? { proofData: cashProof || undefined } : {}),
             ...(cashMethod === "CHECK" ? { checkNumber, checkBank, checkDueDate, checkPhotoData: checkPhoto || undefined } : {}),
@@ -351,13 +365,14 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
         payload.installments = plan.map((p) => ({ number: p.number, dueDate: p.dueDate, amount: p.amount }));
         if (collectDownPayment && Number(downPayment) > 0) {
           payload.downPaymentPayment = {
+            accountId: dpAccount,
             method: dpMethod, currency: selectedMoto?.currency || "ARS", amount: downPayment, paidAt: dpPaidAt, reference: dpRef || null, notes: null,
             ...(dpMethod === "BANK_TRANSFER" ? { proofData: dpProof || undefined } : {}),
             ...(dpMethod === "CHECK" ? { checkNumber: dpCheckNumber, checkBank: dpCheckBank, checkDueDate: dpCheckDueDate, checkPhotoData: dpCheckPhoto || undefined } : {}),
           };
         }
       }
-      const sale = await apiFetch<any>("/sales", { method: "POST", body: JSON.stringify(payload) });
+      const sale = await apiFetch<any>("/sales", { method: "POST", body: JSON.stringify(keyed(payload)) });
       onSaved(sale);
     } catch (e: any) { setError(e.message || "No se pudo registrar la venta."); }
     finally { setSaving(false); }
@@ -410,6 +425,7 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
             {type === "CASH" && (
               <div className="rounded-lg border border-surface-border p-4 space-y-3">
                 <h3 className="text-sm font-semibold text-ink">Pago de contado (opcional)</h3>
+                <AccountSelect value={cashAccount} onChange={setCashAccount} currency={selectedMoto?.currency || 'ARS'} method={cashMethod} />
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5"><Label>Importe abonado</Label><Input type="number" min="0" step="0.01" value={cashAmount} onChange={(e) => setCashAmount(e.target.value)} /></div>
                   <div className="space-y-1.5"><Label>Medio</Label>
@@ -453,6 +469,7 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
                 {collectDownPayment && Number(downPayment) > 0 && (
                   <div className="rounded-lg border border-surface-border p-3 space-y-3">
                     <p className="text-sm font-medium text-ink">Cobro de anticipo</p>
+                    <AccountSelect value={dpAccount} onChange={setDpAccount} currency={selectedMoto?.currency || 'ARS'} method={dpMethod} />
                     <div className="grid gap-3 sm:grid-cols-3">
                       <div className="space-y-1.5"><Label>Medio</Label><select value={dpMethod} onChange={(e) => setDpMethod(e.target.value as any)} className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm"><option value="CASH">Efectivo</option><option value="BANK_TRANSFER">Transferencia</option><option value="CHECK">Cheque</option></select></div>
                       <div className="space-y-1.5"><Label>Fecha</Label><Input type="date" value={dpPaidAt} onChange={(e) => setDpPaidAt(e.target.value)} /></div>
@@ -497,6 +514,8 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
 
 function RegisterPaymentButton({ sale, onDone, onError }: { sale: any; onDone: () => Promise<void>; onError: (m: string) => void }) {
   const [open, setOpen] = useState(false);
+  const [accountId, setAccountId] = useState("");
+  const keyed = useOperationKey(open);
   const [saving, setSaving] = useState(false);
   const [amount, setAmount] = useState(String(sale.totals.balance || ""));
   const [method, setMethod] = useState<"CASH" | "BANK_TRANSFER" | "CHECK">("CASH");
@@ -510,12 +529,13 @@ function RegisterPaymentButton({ sale, onDone, onError }: { sale: any; onDone: (
   async function submit() {
     try {
       setSaving(true);
-      await apiFetch(`/sales/${sale.sale.id}/payments`, { method: "POST", body: JSON.stringify({
+      await apiFetch(`/sales/${sale.sale.id}/payments`, { method: "POST", body: JSON.stringify(keyed({
+        accountId,
         method, currency: sale.sale.currency, amount, paidAt, reference: reference || null, notes: null,
-        installmentId: installmentId || undefined, idempotencyKey: crypto.randomUUID(),
+        installmentId: installmentId || undefined,
         ...(method === "BANK_TRANSFER" ? { proofData: proof || undefined } : {}),
         ...(method === "CHECK" ? { checkNumber, checkBank, checkDueDate, checkPhotoData: checkPhoto || undefined } : {}),
-      }) });
+      })) });
       setOpen(false); await onDone();
     } catch (e: any) { onError(e.message || "No se pudo registrar el pago."); }
     finally { setSaving(false); }
@@ -528,6 +548,7 @@ function RegisterPaymentButton({ sale, onDone, onError }: { sale: any; onDone: (
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Registrar pago</DialogTitle><DialogDescription>Saldo pendiente: {formatMoney(sale.totals.balance, sale.sale.currency)}</DialogDescription></DialogHeader>
+          <AccountSelect value={accountId} onChange={setAccountId} currency={sale.sale.currency} method={method} />
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5"><Label>Importe</Label><Input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>

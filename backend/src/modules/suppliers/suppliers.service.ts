@@ -168,10 +168,12 @@ export class SuppliersService {
         orderBy: { purchaseDate: 'desc' },
       }),
       this.prisma.accountPayable.findMany({
-        where: { supplierId: id, status: { notIn: ['PAID', 'CANCELED'] } },
+        where: { supplierId: id, status: { not: 'CANCELED' } },
         orderBy: { dueDate: 'asc' },
       }),
     ]);
+
+    const payments = await this.prisma.financialMovement.findMany({ where: { payableId: { in: payables.map(p => p.id) }, direction: 'EXPENSE', reversalOfId: null, reversedBy: null }, include: { account: { select: { name: true } } }, orderBy: { occurredAt: 'desc' } });
 
     const totalsByCurrency: Record<string, { currency: string; totalPurchases: number; pendingDebt: number }> = {};
     const bucket = (currency: string) => {
@@ -218,7 +220,8 @@ export class SuppliersService {
 
     return {
       supplier,
-      financialModulePending: true,
+      financialModulePending: false,
+      totalPaidByCurrency: ['ARS', 'USD'].map(currency => ({ currency, amount: Number(payables.filter(p => p.currency === currency).reduce((sum, p) => sum.plus(p.paidAmount), new Prisma.Decimal(0)).toFixed(2)) })),
       totalsByCurrency: Object.values(totalsByCurrency),
       motorcyclesPurchased: purchases.map((p) => ({
         purchaseId: p.id,
@@ -228,7 +231,7 @@ export class SuppliersService {
         description: p.description,
         motorcycle: p.motorcycle,
       })),
-      paymentsMade: [], // Sin módulo de pagos a proveedores ni caja todavía.
+      paymentsMade: payments.map(p => ({ id: p.id, amount: Number(p.amount), currency: p.currency, paidAt: p.occurredAt, description: p.description, accountName: p.account.name })),
       nextDueDates: nextDueDates.slice(0, 5),
     };
   }

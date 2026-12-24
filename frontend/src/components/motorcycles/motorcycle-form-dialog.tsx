@@ -13,6 +13,7 @@ import {
 import { StatusMessage } from "@/components/shared/status-message";
 import { apiFetch } from "@/lib/api";
 import type { MotorcycleRow, SupplierRow } from "@/types/entities";
+import { AccountSelect, useOperationKey } from "@/components/finance/account-select";
 
 export async function loadMotorcycleSuppliers(): Promise<SupplierRow[]> {
   const suppliers: SupplierRow[] = [];
@@ -74,6 +75,12 @@ function toDateInput(iso: string): string {
 }
 
 export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers, onSaved }: Props) {
+  const [funding, setFunding] = useState('INITIAL_STOCK');
+  const [paidAmount, setPaidAmount] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [accountId, setAccountId] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('CASH');
+  const keyed = useOperationKey(open);
   const [form, setForm] = useState<FormValues>(EMPTY);
   const [showOptional, setShowOptional] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -86,6 +93,9 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
     setError(null);
     setFileName(null);
     setShowOptional(false);
+    if (!motorcycle) {
+      setFunding('INITIAL_STOCK'); setPaidAmount(''); setDueDate(''); setAccountId(''); setPaymentMethod('CASH');
+    }
     setForm(
       motorcycle
         ? {
@@ -157,6 +167,12 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
       };
       if (form.photoData !== null) payload.photoData = form.photoData;
       else if (motorcycle?.hasPhoto && !form.keepPhoto) payload.photoData = null;
+      if (!isEdit) Object.assign(payload, { funding, paidAmount: funding === 'PAID' ? form.purchasePrice : funding === 'PARTIAL' ? paidAmount : '0', dueDate: dueDate || undefined, accountId: accountId || undefined, paymentMethod });
+      if (isEdit && motorcycle) {
+        if (form.purchasePrice === (motorcycle.purchasePrice === null ? '' : String(motorcycle.purchasePrice))) delete payload.purchasePrice;
+        if (form.currency === motorcycle.currency) delete payload.currency;
+        if ((form.supplierId || null) === motorcycle.supplierId) delete payload.supplierId;
+      }
 
       const result = isEdit
         ? await apiFetch<MotorcycleRow>(`/motorcycles/${motorcycle!.id}`, {
@@ -165,7 +181,7 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
           })
         : await apiFetch<MotorcycleRow>("/motorcycles", {
             method: "POST",
-            body: JSON.stringify(payload),
+            body: JSON.stringify(keyed(payload)),
           });
       onSaved(result);
       onOpenChange(false);
@@ -183,11 +199,12 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
         <DialogDescription>
           {isEdit
             ? "Actualizá datos y precios de referencia. El estado vendido solo se define mediante una venta confirmada."
-            : "Cada registro es una unidad individual. El ingreso no genera movimientos de caja ni deudas."}
+             : "Registrá la unidad y su adquisición en una sola operación. El stock inicial no genera egresos."}
         </DialogDescription>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           {error && <StatusMessage type="error" message={error} />}
+          {!isEdit && <div className="space-y-3 rounded-lg border border-surface-border p-3"><Label htmlFor="funding">Modalidad de adquisición</Label><select id="funding" className="h-11 w-full rounded-lg border px-3 text-sm" value={funding} onChange={e => setFunding(e.target.value)}><option value="INITIAL_STOCK">Stock inicial (sin egreso)</option><option value="PAID">Compra pagada totalmente</option><option value="PARTIAL">Compra pagada parcialmente</option><option value="CREDIT">Compra a crédito</option></select>{funding === 'PARTIAL' && <div><Label htmlFor="purchase-paid">Importe efectivamente abonado</Label><Input id="purchase-paid" inputMode="decimal" value={paidAmount} onChange={e => setPaidAmount(e.target.value)} required /></div>}{['PAID', 'PARTIAL'].includes(funding) && <><select aria-label="Medio de pago de compra" className="h-11 w-full rounded-lg border px-3 text-sm" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option value="CASH">Efectivo</option><option value="BANK_TRANSFER">Transferencia bancaria</option></select><AccountSelect value={accountId} onChange={setAccountId} currency={form.currency} method={paymentMethod} /></>}{['PARTIAL', 'CREDIT'].includes(funding) && <div><Label htmlFor="purchase-due">Vencimiento de la obligación</Label><Input id="purchase-due" type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></div>}<p className="text-xs text-ink-muted">Abonado: {funding === 'PAID' ? form.purchasePrice || '0' : funding === 'PARTIAL' ? paidAmount || '0' : '0'} {form.currency}. Pendiente: {funding === 'INITIAL_STOCK' ? 'No genera obligación' : form.purchasePrice ? Math.max(0, Number(form.purchasePrice) - Number(funding === 'PAID' ? form.purchasePrice : paidAmount || 0)).toFixed(2) : 'Costo desconocido: no se contabiliza'}. Sin conversiones automáticas.</p></div>}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">

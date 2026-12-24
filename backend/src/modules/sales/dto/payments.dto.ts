@@ -29,6 +29,14 @@ export class VoidPaymentDto {
 }
 
 export class ConfirmCollectionDto {
+  @IsUUID('4')
+  accountId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  idempotencyKey?: string;
+
   @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha debe tener formato AAAA-MM-DD.' })
   @IsDateString({ strict: true }, { message: 'La fecha debe ser válida.' })

@@ -341,7 +341,7 @@ test('8. Proveedores: alta con campos opcionales, CUIT duplicado, búsqueda, pag
 test('9. Ficha de proveedor preparada sin movimientos financieros inventados y archivado/restauración', async () => {
   const detail = await req(`/suppliers/${supplierA.id}`, { cookies: adminCookie });
   assert.equal(detail.status, 200);
-  assert.equal(detail.data.financialModulePending, true);
+  assert.equal(detail.data.financialModulePending, false); // Etapa 7: integrado, conserva ficha vacía sin inventar movimientos.
   assert.deepEqual(detail.data.totalsByCurrency, []);
   assert.deepEqual(detail.data.motorcyclesPurchased, []);
   assert.deepEqual(detail.data.paymentsMade, []);

@@ -32,6 +32,31 @@ function emptyToUndefined({ value }: { value: unknown }) {
 }
 
 export class CreateMotorcycleDto {
+  @IsOptional()
+  @IsIn(['INITIAL_STOCK', 'PAID', 'PARTIAL', 'CREDIT'])
+  funding?: 'INITIAL_STOCK' | 'PAID' | 'PARTIAL' | 'CREDIT';
+
+  @IsOptional()
+  @IsUUID('4')
+  accountId?: string;
+
+  @IsOptional()
+  @IsIn(['CASH', 'BANK_TRANSFER'])
+  paymentMethod?: 'CASH' | 'BANK_TRANSFER';
+
+  @IsOptional()
+  @Matches(/^\d{1,12}(\.\d{1,2})?$/)
+  paidAmount?: string;
+
+  @IsOptional()
+  @IsDateString({ strict: true })
+  dueDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  idempotencyKey?: string;
+
   @IsString()
   @MinLength(2, { message: 'Ingresá la marca de la moto.' })
   @MaxLength(80)

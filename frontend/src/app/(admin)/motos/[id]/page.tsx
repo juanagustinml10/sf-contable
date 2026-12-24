@@ -28,6 +28,7 @@ import { apiFetch } from "@/lib/api";
 import { useAdminAuth } from "@/components/auth/auth-provider";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/utils";
 import type { MotorcycleDetailResponse, MotorcycleStatus, SupplierRow } from "@/types/entities";
+import { UnitCostForm } from '@/components/motorcycles/unit-cost-form';
 
 function statusBadge(status: MotorcycleStatus) {
   if (status === "AVAILABLE") return <Badge variant="success">Disponible</Badge>;
@@ -292,7 +293,10 @@ export default function MotorcycleDetailPage() {
               <div><dt className="text-xs text-ink-muted">Precio de compra</dt><dd className="text-ink">{m.purchasePrice === null ? "Desconocido" : formatMoney(m.purchasePrice, m.currency, 2)}</dd></div>
               <div><dt className="text-xs text-ink-muted">Precio de venta de referencia</dt><dd className="font-medium text-ink">{formatMoney(m.salePrice, m.currency, 2)}</dd></div>
               <div><dt className="text-xs text-ink-muted">Moneda</dt><dd className="text-ink">{m.currency}</dd></div>
-              <div><dt className="text-xs text-ink-muted">Gastos adicionales registrados</dt><dd className="text-ink">{detail.additionalExpenses.length === 0 ? "Sin gastos registrados (se habilitarán en etapas posteriores)" : `${detail.additionalExpenses.length} registro(s)`}</dd></div>
+              <div><dt className="text-xs text-ink-muted">Gastos adicionales registrados</dt><dd className="text-ink">{detail.additionalExpenses.length === 0 ? "Sin gastos registrados" : `${detail.additionalExpenses.length} registro(s)`}</dd></div>
+              {canWrite && can('finance.movements.write') && <UnitCostForm motorcycleId={m.id} currency={m.currency} onSaved={load} />}
+              {detail.saleOperation && <div className="space-y-1 rounded-lg border p-3 text-sm"><p className="font-medium">Venta {detail.saleOperation.saleNumber}</p><p>Precio acordado: {formatMoney(detail.saleOperation.finalPrice, detail.saleOperation.currency)}</p><p>Ganancia comercial bruta: {detail.saleOperation.grossProfit === null ? 'No calculable' : formatMoney(detail.saleOperation.grossProfit, detail.saleOperation.currency)}</p><p>Efectivamente cobrado: {formatMoney(detail.saleOperation.totalCollected, detail.saleOperation.currency)}</p></div>}
+              {detail.additionalExpenses.map(cost => <div key={cost.id} className="rounded-lg border p-3 text-sm"><p>{cost.description} · {formatMoney(cost.amount, cost.currency)}{cost.reversed ? ' · Revertido (excluido del costo)' : ''}</p><p className="text-xs text-ink-muted">{formatDate(cost.occurredAt)}{cost.movementId ? ` · Movimiento ${cost.movementId}` : ' · Costo documentado sin pago asociado'}</p></div>)}
             </dl>
             <div className="rounded-lg border border-surface-border bg-surface-alt p-3 text-xs text-ink-muted">
               <div className="flex items-start gap-2">

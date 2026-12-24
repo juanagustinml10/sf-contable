@@ -400,12 +400,11 @@ test('25. historial inalterable a nivel PostgreSQL, reversiones únicas y consis
   assert.equal(listed.totals.USD.available, money(listed.totals.USD.cash + listed.totals.USD.bank));
 });
 
-test('26. cheques de Etapa 5 visibles sin segunda contabilización ni cambios comerciales', async () => {
+test('26. cheques de ventas visibles sin segunda contabilización al consultar finanzas', async () => {
+  const before = await prisma.financialMovement.count();
   const checks = (await req('/finance/checks', { cookie: adminCookie })).data.items;
   const legacy = checks.find(c => c.payment && c.status === 'PENDING'); assert.ok(legacy);
-  const result = await write(`/finance/checks/${legacy.id}/status`, { status: 'CLEARED', settlementAccountId: arsBank.id });
-  assert.equal(result.status, 400);
-  assert.equal(await prisma.financialMovement.count({ where: { paymentId: { not: null } } }), 0);
+  assert.equal(await prisma.financialMovement.count(), before);
   assert.equal(await snapshot(), commercialSnapshot);
   const photo = await fetch(`${BASE}/finance/checks/${legacy.id}/photo`, { headers: { Cookie: adminCookie } }); assert.equal(photo.status, 200);
 });
@@ -414,7 +413,7 @@ test('27. acta de apertura financiera, corte histórico y ausencia de retroactiv
   const movements = await prisma.financialMovement.count();
   const result = await write('/finance/opening', { openingDate: today(), reconciliationNotes: 'Saldos conciliados con extractos y efectivo. Históricos Etapa 5 incluidos solo en saldos; no importar.', idempotencyKey: 'financial-opening-test' });
   assert.equal(result.status, 201, JSON.stringify(result.data));
-  assert.equal(result.data.commercialIntegrationEnabled, false);
+  assert.equal(result.data.commercialIntegrationEnabled, true);
   assert.equal(await prisma.financialMovement.count(), movements);
   assert.equal((await write('/finance/opening', { openingDate: today(), reconciliationNotes: 'Cambiar acta' })).status, 409);
   const old = await write('/finance/movements', manual(arsBank.id, '1', 'INCOME', { occurredAt: '2020-01-01' })); assert.equal(old.status, 400);

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -13,6 +14,7 @@ import { AuditService } from '../audit/audit.service';
 import { CreateMotorcycleDto } from './dto/create-motorcycle.dto';
 import { UpdateMotorcycleDto } from './dto/update-motorcycle.dto';
 import { ListMotorcyclesQueryDto } from './dto/list-motorcycles.dto';
+import { FinanceService } from '../finance/finance.service';
 
 const MOTORCYCLE_SELECT = {
   id: true,
@@ -97,6 +99,7 @@ export class MotorcyclesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly finance: FinanceService,
   ) {}
 
   private async savePhoto(motorcycleId: string, photoData: string): Promise<string> {
@@ -168,7 +171,7 @@ export class MotorcyclesService {
     const photoPath = dto.photoData ? await this.savePhoto(id, dto.photoData) : null;
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.finance.execute('motorcycle.create', dto, actorId, async (tx) => {
         const [{ sequence }] = await tx.$queryRaw<Array<{ sequence: bigint }>>`SELECT nextval('"Motorcycle_internal_code_seq"') AS sequence`;
         const motorcycle = await tx.motorcycle.create({
           data: {
@@ -194,13 +197,40 @@ export class MotorcyclesService {
           select: { ...MOTORCYCLE_SELECT, supplier: { select: { id: true, name: true } } },
         });
 
+        const funding = dto.funding || 'INITIAL_STOCK';
+        if (funding !== 'INITIAL_STOCK') {
+          if (!dto.idempotencyKey?.trim()) throw new BadRequestException('Se requiere clave de idempotencia.');
+          const user = await tx.user.findUniqueOrThrow({ where: { id: actorId }, include: { role: { include: { permissions: { include: { permission: true } } } } } });
+          const permissions = user.role.permissions.map(p => p.permission.code);
+          if (!permissions.includes('finance.payables.write') || !permissions.includes('finance.movements.write')) throw new ForbiddenException('La compra requiere permisos financieros.');
+        }
+        const cost = motorcycle.purchasePrice;
+        const paid = new Prisma.Decimal(dto.paidAmount || '0');
+        if (!cost && (paid.gt(0) || funding !== 'INITIAL_STOCK')) throw new BadRequestException('Costo desconocido: ingresá como stock inicial, sin egresos ni deuda.');
+        if (funding === 'INITIAL_STOCK' && paid.gt(0)) throw new BadRequestException('El stock inicial no genera pagos.');
+        if (cost && funding !== 'INITIAL_STOCK') {
+          if (cost.lte(0)) throw new BadRequestException('La compra requiere costo positivo.');
+          if ((funding === 'PAID' && !paid.equals(cost)) || (funding === 'PARTIAL' && (paid.lte(0) || paid.gte(cost))) || (funding === 'CREDIT' && !paid.isZero())) throw new BadRequestException('El pago no corresponde a la modalidad elegida.');
+          const supplier = dto.supplierId ? await tx.supplier.findUnique({ where: { id: dto.supplierId } }) : null;
+          if (!supplier?.isActive) throw new BadRequestException('Seleccioná un proveedor activo para la compra.');
+          const purchaseDate = new Date(`${dto.entryDate}T00:00:00.000Z`);
+          if (dto.dueDate && new Date(dto.dueDate) < purchaseDate) throw new BadRequestException('Vencimiento anterior a la compra.');
+          const purchase = await tx.purchase.create({ data: { motorcycleId: motorcycle.id, supplierId: supplier.id, description: `Compra ${motorcycle.internalCode}`, totalAmount: cost, initialPaidAmount: paid, funding, currency: dto.currency, purchaseDate } });
+          // The obligation records the whole cost; payment is an expense exactly once.
+          const payable = await tx.accountPayable.create({ data: { purchaseId: purchase.id, supplierId: supplier.id, creditorName: supplier.name, description: purchase.description, totalAmount: cost, paidAmount: paid, currency: dto.currency, issueDate: purchaseDate, dueDate: dto.dueDate ? new Date(dto.dueDate) : null, status: paid.equals(cost) ? 'PAID' : paid.gt(0) ? 'PARTIALLY_PAID' : 'PENDING', createdById: actorId } });
+          if (paid.gt(0)) {
+            const account = await this.finance.compatibleAccount(tx, dto.accountId, dto.currency, dto.paymentMethod || 'CASH');
+            await this.finance.post(tx, { accountId: account.id, currency: dto.currency, amount: paid, direction: 'EXPENSE', type: 'MOTORCYCLE_PURCHASE', occurredAt: purchaseDate, description: purchase.description, sourceType: 'PURCHASE', sourceId: purchase.id, payableId: payable.id, motorcycleId: motorcycle.id, createdById: actorId, idempotencyKey: `purchase:${purchase.id}:initial` });
+          }
+        }
+
         await this.audit.log({
           actorUserId: actorId,
           actorType: 'ADMIN_USER',
           action: 'MOTORCYCLE_CREATED',
           entityType: 'Motorcycle',
           entityId: motorcycle.id,
-          summary: `Moto ingresada: ${motorcycle.brand} ${motorcycle.model} (${motorcycle.internalCode}). Sin movimientos financieros.`,
+          summary: `Moto ingresada: ${motorcycle.brand} ${motorcycle.model} (${motorcycle.internalCode}). Modalidad: ${funding}.`,
           after: { ...auditSnapshot(motorcycle), hasPhoto: Boolean(motorcycle.photoPath) },
           ipAddress: ip,
           userAgent: ua,
@@ -220,6 +250,7 @@ export class MotorcyclesService {
     try {
       const { motorcycle, oldPhotoPath } = await this.prisma.$transaction(async (tx) => {
         const existing = await this.lockMotorcycle(tx, id);
+        if ((dto.purchasePrice !== undefined || dto.currency !== undefined || dto.supplierId !== undefined) && await tx.purchase.findFirst({ where: { motorcycleId: id } })) throw new BadRequestException('La adquisición está integrada: no se puede modificar su costo, moneda o proveedor desde el catálogo.');
         if (existing.status === 'SOLD' || existing.status === 'INACTIVE') {
           throw new BadRequestException('No se puede editar una moto vendida o archivada.');
         }
@@ -373,21 +404,24 @@ export class MotorcyclesService {
       }),
     ]);
 
+    const costs = await this.finance.unitCosts(this.prisma, id, motorcycle.currency);
+    const sale = await this.prisma.sale.findFirst({ where: { motorcycleId: id, status: 'CONFIRMED' }, include: { payments: { where: { status: 'CONFIRMED' }, select: { amount: true } } } });
     // Ganancia bruta estimada solo si se conoce el costo y ambas cifras estǭn en la misma moneda.
     const estimatedGrossProfit =
-      motorcycle.purchasePrice !== null && motorcycle.currency
+      motorcycle.purchasePrice !== null && costs.comparable
         ? {
-            amount: Number(motorcycle.salePrice.minus(motorcycle.purchasePrice).toFixed(2)),
+            amount: Number(motorcycle.salePrice.minus(motorcycle.purchasePrice).minus(costs.total).toFixed(2)),
             currency: motorcycle.currency,
             comparable: true,
-            notes: 'Precio de referencia menos costo de adquisición conocido; sin gastos adicionales ni impuestos.',
+            notes: 'Precio de referencia menos adquisición y costos directos conocidos. No representa dinero cobrado.',
           }
         : null;
 
     return {
       motorcycle: serializeMotorcycle(motorcycle),
+      saleOperation: sale ? { id: sale.id, saleNumber: sale.saleNumber, finalPrice: Number(sale.finalPrice), currency: sale.currency, totalCollected: Number(sale.payments.reduce((sum, p) => sum.plus(p.amount), new Prisma.Decimal(0))), grossProfit: motorcycle.purchasePrice !== null && costs.comparable && sale.currency === motorcycle.currency ? Number(sale.finalPrice.minus(motorcycle.purchasePrice).minus(costs.total).toFixed(2)) : null } : null,
       estimatedGrossProfit,
-      additionalExpenses: [], // Se implementará junto con compras/gastos en etapas posteriores.
+      additionalExpenses: costs.items,
       purchases: purchases.map((p) => ({
         id: p.id,
         description: p.description,

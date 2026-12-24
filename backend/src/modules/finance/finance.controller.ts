@@ -8,11 +8,24 @@ import { CurrentAdmin, AdminAuthUser } from '../../common/decorators/current-adm
 import { FinanceService } from './finance.service';
 import { CheckStatusDto, CreateAccountDto, CreateCashAuditDto, CreateCategoryDto, CreateCheckDto, CreateManualMovementDto, CreatePayableDto, CreateTransferDto, ListMovementsQueryDto, ListPayablesQueryDto, PayPayableDto, UpdateAccountDto, UpdateCategoryDto, UpdatePayableDto, VoidMovementDto } from './dto/finance.dto';
 import { CloseCashAuditDto, FinancialOpeningDto, OpenCashAuditDto } from './dto/finance.dto';
+import { ReconcileDto, MotorcycleCostDto } from './dto/integration.dto';
 
 @Controller('finance')
 @UseGuards(AdminSessionGuard, CsrfGuard, PermissionsGuard)
 export class FinanceController {
   constructor(private readonly finance: FinanceService) {}
+
+  @Get('reconciliation')
+  @RequirePermissions('finance.movements.read')
+  reconciliation() { return this.finance.reconciliation(); }
+
+  @Post('reconciliation')
+  @RequirePermissions('config.write', 'finance.movements.write')
+  reconcile(@Body() dto: ReconcileDto, @CurrentAdmin() admin: AdminAuthUser) { return this.finance.reconcile(dto, admin.id); }
+
+  @Post('motorcycle-costs')
+  @RequirePermissions('motorcycles.write', 'finance.movements.write')
+  cost(@Body() dto: MotorcycleCostDto, @CurrentAdmin() admin: AdminAuthUser) { return this.finance.motorcycleCost(dto, admin.id); }
 
   @Get('accounts')
   @RequirePermissions('finance.accounts.read')

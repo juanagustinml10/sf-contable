@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AccountType, Currency, MovementDirection, MovementType, Prisma } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
 import { mkdir, readFile, writeFile, unlink } from 'fs/promises';
@@ -6,6 +6,7 @@ import path from 'path';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import * as Dto from './dto/finance.dto';
+import { ReconcileDto, MotorcycleCostDto } from './dto/integration.dto';
 
 const decimal = (value: Prisma.Decimal | string | number) => new Prisma.Decimal(value);
 const number = (value: Prisma.Decimal | string | number) => Number(decimal(value).toFixed(2));
@@ -15,7 +16,7 @@ const date = (value: string) => {
   return result;
 };
 const posted = { in: ['CONFIRMED', 'REVERSED'] as any[] };
-const commercialTypes: MovementType[] = ['MANUAL_INCOME', 'MANUAL_EXPENSE', 'ACCOUNT_PAYABLE_PAYMENT', 'CHECK_SETTLEMENT'];
+const commercialTypes: MovementType[] = ['MANUAL_INCOME', 'MANUAL_EXPENSE', 'ACCOUNT_PAYABLE_PAYMENT', 'CHECK_SETTLEMENT', 'SALE_COLLECTION', 'SALE_DOWN_PAYMENT', 'INSTALLMENT_COLLECTION', 'MOTORCYCLE_PURCHASE', 'OPERATING_EXPENSE', 'CHECK_CLEARING_IN'];
 const storage = () => path.resolve(process.env.FINANCIAL_PROOF_DIR || 'storage/finance');
 
 function canonical(value: any): string {
@@ -90,6 +91,7 @@ export class FinanceService {
     amount: Prisma.Decimal; occurredAt: Date; description: string; createdById: string;
     sourceType: string; sourceId?: string; idempotencyKey: string;
     categoryId?: string | null; transferId?: string; payableId?: string; checkId?: string;
+    paymentId?: string; saleId?: string; motorcycleId?: string;
     reversalOfId?: string; reference?: string | null; notes?: string | null; proofPath?: string | null; paymentMethod?: string;
   }) {
     const account = await this.account(tx, input.accountId, input.currency);
@@ -110,6 +112,47 @@ export class FinanceService {
     return { ...account, openingBalance: number(account.openingBalance), currentBalance: number(balance) };
   }
 
+  async compatibleAccount(tx: Prisma.TransactionClient, id: string | undefined, currency: Currency, method: string) {
+    if (!id) throw new BadRequestException('Seleccioná una cuenta financiera compatible.');
+    const account = await this.account(tx, id, currency);
+    const expected = method === 'CASH' ? 'CASH' : method === 'CHECK' ? 'CHECK_WALLET' : 'BANK';
+    if (account.type !== expected) throw new BadRequestException('La cuenta no es compatible con el medio de pago.');
+    return account;
+  }
+
+  async reverseEntries(tx: Prisma.TransactionClient, entries: any[], actor: string, reason: string) {
+    if (!reason?.trim()) throw new BadRequestException('Indicá el motivo de reversión.');
+    entries.sort((a, b) => a.type === 'CHECK_CUSTODY_IN' ? 1 : b.type === 'CHECK_CUSTODY_IN' ? -1 : a.direction === b.direction ? 0 : a.direction === 'INCOME' ? -1 : 1);
+    for (const m of entries) {
+      if (m.reversalOfId || await tx.financialMovement.findUnique({ where: { reversalOfId: m.id } })) continue;
+      const reversal = await this.post(tx, { accountId: m.accountId, currency: m.currency, direction: m.direction === 'INCOME' ? 'EXPENSE' : 'INCOME', type: 'REVERSAL', amount: m.amount, occurredAt: new Date(), description: `Reversión: ${m.description}`, createdById: actor, sourceType: 'REVERSAL', sourceId: m.id, idempotencyKey: `reversal:${m.id}`, reversalOfId: m.id, notes: reason, paymentId: m.paymentId || undefined, checkId: m.checkId || undefined, payableId: m.payableId || undefined, saleId: m.saleId || undefined, motorcycleId: m.motorcycleId || undefined });
+      await this.log(tx, actor, 'FINANCIAL_MOVEMENT_VOIDED', 'FinancialMovement', m.id, undefined, { reversalId: reversal.id, reason });
+    }
+  }
+
+  async restorePayment(tx: Prisma.TransactionClient, paymentId: string, actor: string, reason: string) {
+    const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId }, include: { allocations: true } });
+    if (payment.status === 'VOIDED') return;
+    for (const allocation of payment.allocations) {
+      const inst = await tx.saleInstallment.findUniqueOrThrow({ where: { id: allocation.installmentId } });
+      const paidAmount = inst.paidAmount.minus(allocation.amount);
+      if (paidAmount.lt(0)) throw new ConflictException('Imputaciones inconsistentes.');
+      await tx.saleInstallment.update({ where: { id: inst.id }, data: { paidAmount, status: paidAmount.gt(0) ? 'PARTIALLY_PAID' : 'PENDING', paidAt: null } });
+    }
+    // Allocations are retained as the historical explanation of the reversed payment.
+    await tx.payment.update({ where: { id: paymentId }, data: { status: 'VOIDED', voidedAt: new Date(), voidedById: actor, voidReason: reason } });
+    await this.log(tx, actor, 'PAYMENT_VOIDED', 'Payment', paymentId, { status: payment.status }, { status: 'VOIDED', reason });
+  }
+
+  async reverseCheck(tx: Prisma.TransactionClient, checkId: string, actor: string, reason: string) {
+    const check = await tx.check.findUniqueOrThrow({ where: { id: checkId } });
+    const entries = await tx.financialMovement.findMany({ where: { checkId, reversalOfId: null, reversedBy: null } });
+    const reconciliation = await tx.operationReconciliation.findUnique({ where: { sourceType_sourceId: { sourceType: 'CHECK', sourceId: checkId } } });
+    if (reconciliation?.resolution === 'LINKED' && reconciliation.movementId) entries.push(await tx.financialMovement.findUniqueOrThrow({ where: { id: reconciliation.movementId } }));
+    await this.reverseEntries(tx, entries, actor, reason);
+    if (reconciliation?.resolution === 'OPENING') await this.post(tx, { accountId: reconciliation.accountId, currency: check.currency, direction: 'EXPENSE', type: 'CHECK_CUSTODY_OUT', amount: check.amount, occurredAt: new Date(), description: `Retiro cheque inicial ${check.number}`, sourceType: 'CHECK', sourceId: check.id, checkId, paymentId: check.paymentId || undefined, createdById: actor, notes: reason, idempotencyKey: `initial-check-withdraw:${checkId}` });
+  }
+
   async listAccounts() {
     return this.prisma.$transaction(async tx => {
       const accounts = await tx.financialAccount.findMany({ orderBy: [{ isActive: 'desc' }, { name: 'asc' }] });
@@ -127,6 +170,91 @@ export class FinanceService {
       for (const currency of ['ARS', 'USD']) for (const key of Object.keys(sums[currency])) sums[currency][key] = number(sums[currency][key]);
       return { items, totals: sums };
     }, { isolationLevel: 'RepeatableRead', timeout: 30000 });
+  }
+
+  async reconciliation() {
+    const [payments, checks, purchases, resolutions] = await Promise.all([
+      this.prisma.payment.findMany({ where: { status: 'CONFIRMED', movements: { none: {} } }, select: { id: true, receiptNumber: true, amount: true, currency: true, paidAt: true } }),
+      this.prisma.check.findMany({ where: { accountId: null, status: { in: ['PENDING', 'DEPOSITED'] } }, select: { id: true, number: true, amount: true, currency: true, dueDate: true } }),
+      this.prisma.purchase.findMany({ where: { funding: null } }),
+      this.prisma.operationReconciliation.findMany({ orderBy: { createdAt: 'desc' } }),
+    ]);
+    const pending = [...payments.map(p => ({ ...p, sourceType: 'PAYMENT' })), ...checks.map(c => ({ ...c, sourceType: 'CHECK' })), ...purchases.map(p => ({ ...p, sourceType: 'PURCHASE' }))].filter(p => !resolutions.some(r => r.sourceType === p.sourceType && r.sourceId === p.id));
+    return { pending, resolutions, automaticBackfill: false };
+  }
+
+  async reconcile(dto: ReconcileDto, actor: string) {
+    return this.execute('reconciliation', dto, actor, async tx => {
+      if (!dto.reason.trim()) throw new BadRequestException('Indicá el fundamento administrativo.');
+      if (await tx.operationReconciliation.findUnique({ where: { sourceType_sourceId: { sourceType: dto.sourceType, sourceId: dto.sourceId } } })) throw new ConflictException('Origen ya conciliado.');
+      const source = dto.sourceType === 'PAYMENT' ? await tx.payment.findUnique({ where: { id: dto.sourceId } }) : dto.sourceType === 'CHECK' ? await tx.check.findUnique({ where: { id: dto.sourceId } }) : await tx.purchase.findUnique({ where: { id: dto.sourceId } });
+      if (!source) throw new NotFoundException('Origen no encontrado.');
+      const s = source as any;
+      const currency: Currency = s.currency;
+      const amount = dto.sourceType === 'PURCHASE' ? s.initialPaidAmount : s.amount;
+      const account = await this.account(tx, dto.accountId, currency);
+      if (dto.sourceType === 'CHECK' && (s.accountId || s.type !== 'RECEIVED' || !['PENDING', 'DEPOSITED'].includes(s.status) || account.type !== 'CHECK_WALLET')) throw new BadRequestException('Cheque o cartera no conciliables.');
+      if (dto.sourceType === 'PAYMENT' && (s.status !== 'CONFIRMED' || s.accountId || await tx.financialMovement.findFirst({ where: { paymentId: s.id } }))) throw new BadRequestException('El pago ya está integrado o no está confirmado.');
+      if (dto.sourceType === 'PAYMENT') await this.compatibleAccount(tx, account.id, currency, s.method === 'CHECK' ? 'BANK_TRANSFER' : s.method);
+      if (dto.sourceType === 'PURCHASE' && s.funding) throw new BadRequestException('La compra ya está integrada.');
+      if (dto.sourceType === 'PURCHASE' && !['CASH', 'BANK'].includes(account.type)) throw new BadRequestException('La compra histórica requiere cuenta de efectivo o banco, no una cartera de cheques.');
+      let movementId = dto.movementId;
+      if (dto.resolution !== 'OPENING' && (!amount || decimal(amount).lte(0))) throw new BadRequestException('No hay importe efectivamente pagado documentado; no se puede fabricar un movimiento.');
+      const direction = dto.sourceType === 'PURCHASE' ? 'EXPENSE' : 'INCOME';
+      if (dto.resolution === 'LINKED') {
+        const m = movementId ? await tx.financialMovement.findUnique({ where: { id: movementId }, include: { reversedBy: true } }) : null;
+        if (!m || m.accountId !== account.id || m.currency !== currency || !m.amount.equals(amount) || m.direction !== direction || m.reversalOfId || m.reversedBy || m.status !== 'CONFIRMED' || m.type === 'OPENING_BALANCE' || m.paymentId || m.payableId || m.transferId || m.checkId) throw new BadRequestException('El movimiento no es compatible o ya tiene otro origen.');
+        if (await tx.operationReconciliation.findUnique({ where: { movementId: m.id } }) || await tx.motorcycleCost.findUnique({ where: { movementId: m.id } })) throw new ConflictException('Movimiento ya asignado.');
+      } else if (dto.resolution === 'POSTED') {
+        if (!dto.occurredAt) throw new BadRequestException('Indicá fecha contable confirmada.');
+        const movement = await this.post(tx, { accountId: account.id, currency, amount: decimal(amount), direction, type: dto.sourceType === 'CHECK' ? 'CHECK_CUSTODY_IN' : dto.sourceType === 'PURCHASE' ? 'MOTORCYCLE_PURCHASE' : 'SALE_COLLECTION', occurredAt: date(dto.occurredAt), description: `Conciliación ${dto.sourceType}: ${dto.reason}`, createdById: actor, sourceType: dto.sourceType, sourceId: s.id, paymentId: dto.sourceType === 'PAYMENT' ? s.id : undefined, checkId: dto.sourceType === 'CHECK' ? s.id : undefined, idempotencyKey: `reconcile:${dto.sourceType}:${s.id}` });
+        movementId = movement.id;
+      } else {
+        if (movementId) throw new BadRequestException('Apertura no vincula otro movimiento.');
+        const sourceDate = s.paidAt || s.purchaseDate || s.createdAt;
+        if (sourceDate > account.openingDate) throw new BadRequestException('La operación es posterior a la apertura de la cuenta.');
+        if (dto.sourceType === 'CHECK') {
+          const assigned = await tx.operationReconciliation.findMany({ where: { sourceType: 'CHECK', resolution: 'OPENING', accountId: account.id } });
+          const allocated = await tx.check.aggregate({ where: { id: { in: assigned.map(r => r.sourceId) } }, _sum: { amount: true } });
+          if (decimal(allocated._sum.amount || 0).plus(amount).gt(account.openingBalance) || (await this.balance(tx, account.id)).lt(amount)) throw new BadRequestException('La cartera inicial no contiene saldo sin asignar suficiente.');
+        }
+      }
+      if (dto.sourceType === 'PAYMENT') await tx.payment.update({ where: { id: s.id }, data: { accountId: account.id } });
+      if (dto.sourceType === 'CHECK') {
+        await tx.check.update({ where: { id: s.id }, data: { accountId: account.id } });
+        if (s.paymentId) await tx.payment.update({ where: { id: s.paymentId }, data: { accountId: account.id } });
+      }
+      const result = await tx.operationReconciliation.create({ data: { sourceType: dto.sourceType, sourceId: s.id, resolution: dto.resolution, accountId: account.id, movementId, reason: dto.reason.trim(), actorId: actor } });
+      await this.log(tx, actor, 'FINANCIAL_MOVEMENT_CREATED', 'OperationReconciliation', result.id, undefined, result);
+      return result;
+    });
+  }
+
+  async motorcycleCost(dto: MotorcycleCostDto, actor: string) {
+    return this.execute('motorcycle.cost', dto, actor, async tx => {
+      if (!await tx.motorcycle.findUnique({ where: { id: dto.motorcycleId } })) throw new NotFoundException('Moto no encontrada.');
+      let movementId = dto.movementId;
+      if (movementId && dto.accountId) throw new BadRequestException('Vinculá un movimiento o registrá un egreso, no ambos.');
+      if (movementId) {
+        const m = await tx.financialMovement.findUnique({ where: { id: movementId }, include: { reversedBy: true } });
+        if (!m || m.direction !== 'EXPENSE' || m.currency !== dto.currency || !m.amount.equals(dto.amount) || m.reversalOfId || m.reversedBy || m.payableId || m.paymentId || m.transferId || m.checkId || !['MANUAL_EXPENSE', 'OPERATING_EXPENSE'].includes(m.type)) throw new BadRequestException('Movimiento no compatible con un costo directo.');
+        if (await tx.motorcycleCost.findUnique({ where: { movementId } }) || await tx.operationReconciliation.findUnique({ where: { movementId } })) throw new ConflictException('Movimiento ya vinculado.');
+      } else if (dto.accountId) {
+        const account = await this.compatibleAccount(tx, dto.accountId, dto.currency, dto.paymentMethod || 'CASH');
+        const m = await this.post(tx, { accountId: account.id, currency: dto.currency, direction: 'EXPENSE', type: 'OPERATING_EXPENSE', amount: decimal(dto.amount), occurredAt: date(dto.occurredAt), description: dto.description, createdById: actor, motorcycleId: dto.motorcycleId, sourceType: 'MOTORCYCLE_COST', sourceId: dto.motorcycleId, idempotencyKey: `cost:${dto.idempotencyKey}` });
+        movementId = m.id;
+      }
+      const result = await tx.motorcycleCost.create({ data: { motorcycleId: dto.motorcycleId, description: dto.description.trim(), amount: decimal(dto.amount), currency: dto.currency, occurredAt: date(dto.occurredAt), movementId, actorId: actor } });
+      await this.log(tx, actor, 'MOTORCYCLE_UPDATED', 'Motorcycle', dto.motorcycleId, undefined, { cost: result });
+      return result;
+    });
+  }
+
+  async unitCosts(tx: Prisma.TransactionClient, motorcycleId: string, currency: Currency) {
+    const costs = await tx.motorcycleCost.findMany({ where: { motorcycleId }, orderBy: { occurredAt: 'asc' } });
+    const reversed = await tx.financialMovement.findMany({ where: { reversalOfId: { in: costs.flatMap(c => c.movementId ? [c.movementId] : []) } }, select: { reversalOfId: true } });
+    const active = costs.filter(c => !reversed.some(r => r.reversalOfId === c.movementId));
+    return { items: costs.map(c => ({ ...c, amount: number(c.amount), reversed: !active.includes(c) })), comparable: active.every(c => c.currency === currency), total: active.filter(c => c.currency === currency).reduce((sum, c) => sum.plus(c.amount), decimal(0)) };
   }
 
   async createAccount(dto: Dto.CreateAccountDto, actor: string, ip?: string | null, ua?: string | null) {
@@ -232,6 +360,9 @@ export class FinanceService {
       if (!dto.reason.trim()) throw new BadRequestException('Motivo requerido.');
       const original = await tx.financialMovement.findUnique({ where: { id }, include: { reversedBy: true } });
       if (!original) throw new NotFoundException('Movimiento no encontrado.');
+      if (original.paymentId) throw new BadRequestException('Revertí el cobro desde Ventas para restablecer también la deuda.');
+      if (await tx.operationReconciliation.findUnique({ where: { movementId: id } })) throw new BadRequestException('Movimiento conciliado: revertí la operación de origen.');
+      if (original.payableId && !await tx.user.findFirst({ where: { id: actor, role: { permissions: { some: { permission: { code: 'finance.payables.write' } } } } } })) throw new ForbiddenException('Se requiere permiso para revertir pagos de obligaciones.');
       if (original.reversedBy) return { reversed: id, reversalId: original.reversedBy.id };
       if (original.reversalOfId || original.type === 'OPENING_BALANCE' || original.status !== 'CONFIRMED') throw new BadRequestException('No se puede revertir este movimiento.');
       // Custody removal/arrival is a check lifecycle event, not an independently reversible expense.
@@ -311,6 +442,8 @@ export class FinanceService {
       if (!p) throw new NotFoundException('Deuda no encontrada.');
       const amount = decimal(dto.amount);
       if (p.status === 'CANCELED' || amount.lte(0) || amount.gt(p.totalAmount.minus(p.paidAmount))) throw new BadRequestException('El pago supera el saldo pendiente o la deuda está cancelada.');
+      const reserved = await tx.check.aggregate({ where: { payableId: id, status: { in: ['PENDING', 'DELIVERED'] } }, _sum: { amount: true } });
+      if (amount.gt(p.totalAmount.minus(p.paidAmount).minus(reserved._sum.amount || 0))) throw new BadRequestException('Hay cheques emitidos que comprometen este saldo.');
       if (date(dto.paidAt) < p.issueDate) throw new BadRequestException('El pago es anterior a la deuda.');
       const account = await this.account(tx, dto.accountId, p.currency);
       if (!['CASH', 'BANK'].includes(account.type)) throw new BadRequestException('Seleccioná efectivo o banco.');
@@ -326,7 +459,7 @@ export class FinanceService {
   async listChecks() {
     const rows = await this.prisma.check.findMany({ include: { account: { select: { id: true, name: true } }, settlementAccount: { select: { id: true, name: true } }, payment: { select: { id: true, receiptNumber: true, status: true, saleId: true, sale: { select: { saleNumber: true, client: { select: { firstName: true, lastName: true } } } } } } }, orderBy: { dueDate: 'asc' } });
     const history = await this.prisma.auditLog.findMany({ where: { entityType: 'Check', entityId: { in: rows.map(c => c.id) } }, orderBy: { createdAt: 'asc' } });
-    return { items: rows.map(({ photoPath, ...c }) => ({ ...c, amount: number(c.amount), financiallyManaged: !!c.accountId && !c.paymentId, hasPhoto: !!photoPath, photoUrl: photoPath ? `/api/finance/checks/${c.id}/photo` : null, history: history.filter(h => h.entityId === c.id).map(h => ({ id: h.id, action: h.action, before: h.before, after: h.after, createdAt: h.createdAt, actorUserId: h.actorUserId })) })) };
+    return { items: rows.map(({ photoPath, ...c }) => ({ ...c, amount: number(c.amount), financiallyManaged: !!c.accountId, hasPhoto: !!photoPath, photoUrl: photoPath ? `/api/finance/checks/${c.id}/photo` : null, history: history.filter(h => h.entityId === c.id).map(h => ({ id: h.id, action: h.action, before: h.before, after: h.after, createdAt: h.createdAt, actorUserId: h.actorUserId })) })) };
   }
   async createCheck(dto: Dto.CreateCheckDto, actor: string, ip?: string | null, ua?: string | null) {
     return this.execute('check.create', dto, actor, async tx => {
@@ -336,6 +469,13 @@ export class FinanceService {
       if (!dto.number.trim() || decimal(dto.amount).lte(0)) throw new BadRequestException('Número e importe positivo requeridos.');
       if (dto.issueDate && date(dto.issueDate) > date(dto.dueDate)) throw new BadRequestException('Vencimiento anterior a emisión.');
       if (await tx.check.findFirst({ where: { number: dto.number.trim(), bankName: dto.bankName || null, type: dto.type, currency: dto.currency, status: { not: 'CANCELED' } } })) throw new ConflictException('Ya existe ese cheque.');
+      if (dto.payableId) {
+        if (dto.type !== 'ISSUED') throw new BadRequestException('Solo cheques emitidos pueden pagar obligaciones.');
+        const p = await tx.accountPayable.findUnique({ where: { id: dto.payableId } });
+        const reserved = await tx.check.aggregate({ where: { payableId: dto.payableId, status: { in: ['PENDING', 'DELIVERED'] } }, _sum: { amount: true } });
+        if (!p || p.currency !== dto.currency || p.status === 'CANCELED' || decimal(dto.amount).gt(p.totalAmount.minus(p.paidAmount).minus(reserved._sum.amount || 0))) throw new BadRequestException('Cheque incompatible con el saldo de la obligación.');
+        if (!await tx.user.findFirst({ where: { id: actor, role: { permissions: { some: { permission: { code: 'finance.payables.write' } } } } } })) throw new ForbiddenException('Se requiere permiso de pagos de obligaciones.');
+      }
       const photoPath = dto.photoData ? await this.saveFile(dto.photoData, true) : undefined;
       const { idempotencyKey, photoData, ...fields } = dto;
       try {
@@ -350,14 +490,37 @@ export class FinanceService {
     return this.execute(`check.status:${id}`, dto, actor, async tx => {
       const check = await tx.check.findUnique({ where: { id } });
       if (!check) throw new NotFoundException('Cheque no encontrado.');
-      if (check.paymentId) throw new BadRequestException('Cheque de Etapa 5: gestioná el pago desde Ventas. Su integración financiera requiere conciliación y autorización de Etapa 7.');
+      if (check.paymentId && !await tx.user.findFirst({ where: { id: actor, role: { permissions: { some: { permission: { code: 'sales.write' } } } } } })) throw new ForbiddenException('Se requiere permiso para modificar cobranzas.');
+      if (check.payableId && !await tx.user.findFirst({ where: { id: actor, role: { permissions: { some: { permission: { code: 'finance.payables.write' } } } } } })) throw new ForbiddenException('Se requiere permiso para modificar obligaciones.');
+      if (check.paymentId && !check.accountId) throw new BadRequestException('Cheque histórico: requiere conciliación administrativa antes de operar.');
       if (!check.accountId) throw new BadRequestException('Cheque histórico no conciliado financieramente.');
       if (check.status === dto.status) return { ...check, photoPath: undefined, unchanged: true };
+      if (check.status === 'CLEARED' && check.payableId && dto.status === 'REJECTED') {
+        if (!dto.reason?.trim()) throw new BadRequestException('Indicá el motivo de rechazo.');
+        const entries = await tx.financialMovement.findMany({ where: { checkId: id, reversalOfId: null, reversedBy: null } });
+        await this.reverseEntries(tx, entries, actor, dto.reason);
+        const p = await tx.accountPayable.findUniqueOrThrow({ where: { id: check.payableId } });
+        const paidAmount = p.paidAmount.minus(check.amount);
+        if (paidAmount.lt(0)) throw new ConflictException('Saldo de obligación inconsistente.');
+        await tx.accountPayable.update({ where: { id: p.id }, data: { paidAmount, status: paidAmount.gt(0) ? 'PARTIALLY_PAID' : 'PENDING' } });
+        const after = await tx.check.update({ where: { id }, data: { status: 'REJECTED', rejectedAt: new Date() } });
+        await this.log(tx, actor, 'CHECK_STATUS_CHANGED', 'Check', id, { status: check.status }, { status: after.status, reason: dto.reason });
+        return { ...after, photoPath: undefined };
+      }
+      if (check.status === 'CLEARED' && check.paymentId && dto.status === 'REJECTED') {
+        if (!dto.reason?.trim()) throw new BadRequestException('Indicá el motivo del rechazo.');
+        await this.reverseCheck(tx, id, actor, dto.reason);
+        await this.restorePayment(tx, check.paymentId, actor, dto.reason);
+        const after = await tx.check.update({ where: { id }, data: { status: 'REJECTED', rejectedAt: new Date() } });
+        await this.log(tx, actor, 'CHECK_STATUS_CHANGED', 'Check', id, { status: check.status }, { status: 'REJECTED', reason: dto.reason }, ip, ua);
+        return { ...after, photoPath: undefined };
+      }
       if (['CLEARED', 'REJECTED', 'CANCELED'].includes(check.status) || (check.type === 'RECEIVED' && check.status === 'DELIVERED')) throw new BadRequestException('El estado es terminal. Para un cheque acreditado utilizá una reversión financiera.');
+      if (check.paymentId && dto.status === 'DELIVERED') throw new BadRequestException('No se puede entregar un cheque de cliente pendiente de cobro.');
       if (dto.status === 'PENDING' || (dto.status === 'DEPOSITED' && (check.type !== 'RECEIVED' || check.status !== 'PENDING')) || (dto.status === 'DELIVERED' && check.status !== 'PENDING')) throw new BadRequestException('Transición de estado inválida.');
       const occurredAt = dto.occurredAt ? date(dto.occurredAt) : new Date();
       if (occurredAt > new Date()) throw new BadRequestException('La fecha no puede ser futura.');
-      const common = { currency: check.currency, amount: check.amount, occurredAt, createdById: actor, checkId: id, sourceType: 'CHECK', sourceId: id, notes: dto.reason };
+      const common = { currency: check.currency, amount: check.amount, occurredAt, createdById: actor, checkId: id, sourceType: 'CHECK', sourceId: id, notes: dto.reason, paymentId: check.paymentId || undefined, payableId: check.payableId || undefined };
       const state: Prisma.CheckUncheckedUpdateInput = { status: dto.status };
       const cycle = await tx.financialMovement.count({ where: { checkId: id, type: 'REVERSAL' } });
       if (dto.status === 'CLEARED') {
@@ -369,8 +532,42 @@ export class FinanceService {
         } else {
           if (bank.id !== check.accountId) throw new BadRequestException('El débito debe corresponder al banco emisor.');
           await this.post(tx, { ...common, accountId: bank.id, type: 'CHECK_SETTLEMENT', direction: 'EXPENSE', description: `Débito cheque ${check.number}`, idempotencyKey: `check:${id}:${cycle}:debit` });
+          if (check.payableId) {
+            const p = await tx.accountPayable.findUniqueOrThrow({ where: { id: check.payableId } });
+            const paidAmount = p.paidAmount.plus(check.amount);
+            if (p.status === 'CANCELED' || paidAmount.gt(p.totalAmount)) throw new BadRequestException('El cheque supera el saldo de la deuda.');
+            await tx.accountPayable.update({ where: { id: p.id }, data: { paidAmount, status: paidAmount.equals(p.totalAmount) ? 'PAID' : 'PARTIALLY_PAID' } });
+            await this.log(tx, actor, 'ACCOUNT_PAYABLE_PAYMENT_REGISTERED', 'AccountPayable', p.id, p, { paidAmount: paidAmount.toString(), checkId: check.id });
+          }
         }
         state.clearedAt = occurredAt; state.settlementAccountId = bank.id;
+        if (check.paymentId) {
+          const payment = await tx.payment.findUniqueOrThrow({ where: { id: check.paymentId }, include: { sale: { include: { installments: { orderBy: { number: 'asc' } }, payments: { include: { allocations: true } } } } } });
+          if (payment.status !== 'PENDING_COLLECTION' || payment.sale.status !== 'CONFIRMED') throw new BadRequestException('Cobro no disponible para acreditar.');
+          const collected = payment.sale.payments.filter(p => p.status === 'CONFIRMED').reduce((sum, p) => sum.plus(p.amount), decimal(0));
+          if (collected.plus(payment.amount).gt(payment.sale.finalPrice)) throw new BadRequestException('El cheque supera la deuda actual.');
+          let left = payment.amount;
+          // A down payment is not an installment payment.
+          const isDownPayment = payment.purpose === 'DOWN_PAYMENT';
+          if (!isDownPayment && !payment.targetInstallmentId) {
+            const allocated = payment.sale.payments.filter(p => p.status === 'CONFIRMED').reduce((sum, p) => p.allocations.reduce((s, a) => s.plus(a.amount), sum), decimal(0));
+            const unpaidDownPayment = Prisma.Decimal.max(payment.sale.downPayment.minus(collected.minus(allocated)), decimal(0));
+            left = Prisma.Decimal.max(left.minus(unpaidDownPayment), decimal(0));
+          }
+          const targets = payment.targetInstallmentId ? payment.sale.installments.filter(i => i.id === payment.targetInstallmentId) : payment.sale.installments;
+          if (payment.targetInstallmentId && (!targets.length || targets[0].totalAmount.minus(targets[0].paidAmount).lt(left))) throw new BadRequestException('El cheque supera el saldo de la cuota elegida.');
+          for (const inst of isDownPayment ? [] : targets) {
+            if (left.lte(0) || inst.status === 'CANCELED') continue;
+            const take = Prisma.Decimal.min(left, inst.totalAmount.minus(inst.paidAmount));
+            if (take.lte(0)) continue;
+            await tx.paymentAllocation.create({ data: { paymentId: payment.id, installmentId: inst.id, amount: take } });
+            const paidAmount = inst.paidAmount.plus(take);
+            await tx.saleInstallment.update({ where: { id: inst.id }, data: { paidAmount, status: paidAmount.gte(inst.totalAmount) ? 'PAID' : 'PARTIALLY_PAID', paidAt: paidAmount.gte(inst.totalAmount) ? occurredAt : null } });
+            left = left.minus(take);
+          }
+          await tx.payment.update({ where: { id: payment.id }, data: { status: 'CONFIRMED', collectedAt: occurredAt } });
+          await this.log(tx, actor, 'PAYMENT_REGISTERED', 'Payment', payment.id, { status: payment.status }, { status: 'CONFIRMED', collectedAt: occurredAt });
+        }
       }
       if (['REJECTED', 'CANCELED', 'DELIVERED'].includes(dto.status)) {
         if (!dto.reason?.trim() && ['REJECTED', 'CANCELED'].includes(dto.status)) throw new BadRequestException('Indicá el motivo.');
@@ -378,6 +575,7 @@ export class FinanceService {
         if (dto.status === 'DELIVERED') state.deliveredAt = occurredAt;
         if (dto.status === 'REJECTED') state.rejectedAt = occurredAt;
         if (dto.status === 'CANCELED') state.voidedAt = occurredAt;
+        if (check.paymentId) await this.restorePayment(tx, check.paymentId, actor, dto.reason || dto.status);
       }
       const after = await tx.check.update({ where: { id }, data: state });
       await this.log(tx, actor, 'CHECK_STATUS_CHANGED', 'Check', id, { status: check.status }, { status: after.status, reason: dto.reason, occurredAt }, ip, ua);
@@ -452,7 +650,7 @@ export class FinanceService {
       if (!dto.reconciliationNotes.trim() || date(dto.openingDate) > new Date()) throw new BadRequestException('Completá fecha válida y acta de conciliación.');
       const earliest = await tx.financialMovement.findFirst({ orderBy: { occurredAt: 'asc' } });
       if (earliest && earliest.occurredAt < date(dto.openingDate)) throw new BadRequestException('Ya hay movimientos anteriores a esa fecha.');
-      const value = { openingDate: dto.openingDate, reconciliationNotes: dto.reconciliationNotes, actorId: actor, confirmedAt: new Date().toISOString(), commercialIntegrationEnabled: false };
+      const value = { openingDate: dto.openingDate, reconciliationNotes: dto.reconciliationNotes, actorId: actor, confirmedAt: new Date().toISOString(), commercialIntegrationEnabled: true };
       const setting = await tx.systemSetting.create({ data: { key: 'finance.opening', value, description: 'Acta de apertura financiera. Sin importación de históricos.' } });
       await this.log(tx, actor, 'FINANCIAL_ACCOUNT_UPDATED', 'SystemSetting', setting.id, undefined, value);
       return value;

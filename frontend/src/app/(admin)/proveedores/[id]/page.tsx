@@ -175,12 +175,7 @@ export default function SupplierDetailPage() {
             <CardDescription>Se calcula por moneda a partir de compras reales.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <PendingMetric label="Importe total de compras" />
-              <PendingMetric label="Pagos realizados" />
-              <PendingMetric label="Deuda pendiente" />
-              <PendingMetric label="Próximos vencimientos" />
-            </div>
+            <div className="grid gap-3 sm:grid-cols-2">{['ARS', 'USD'].map(currency => <div key={currency} className="rounded-lg border border-surface-border p-3 text-sm"><p className="font-semibold">{currency}</p><p>Comprado: {formatMoney(totalsByCurrency.find(t => t.currency === currency)?.totalPurchases || 0, currency)}</p><p>Abonado: {formatMoney(detail.totalPaidByCurrency.find(t => t.currency === currency)?.amount || 0, currency)}</p><p>Pendiente: {formatMoney(totalsByCurrency.find(t => t.currency === currency)?.pendingDebt || 0, currency)}</p></div>)}</div>
             {totalsByCurrency.length > 0 && (
               <div className="space-y-2 rounded-lg border border-surface-border p-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">Datos reales registrados</p>
@@ -193,7 +188,7 @@ export default function SupplierDetailPage() {
               </div>
             )}
             <p className="text-xs leading-5 text-ink-subtle">
-              Los módulos de compras, cuentas por pagar y caja habilitarán estas cifras y los pagos a proveedores.
+              Totales reales por moneda. Los cheques emitidos pendientes no se consideran pagos debitados.
             </p>
           </CardContent>
         </Card>
@@ -235,10 +230,7 @@ export default function SupplierDetailPage() {
             <CardTitle>Pagos realizados</CardTitle>
           </CardHeader>
           <CardContent>
-            <EmptyState
-              title="Todavía no disponible"
-              description="El registro de pagos a proveedores y movimientos de caja se implementará en una etapa posterior."
-            />
+            {!paymentsMade.length ? <EmptyState title="Sin pagos registrados" description="Los pagos aparecerán al abonar las obligaciones del proveedor." /> : <div className="space-y-3">{paymentsMade.map(p => <div key={p.id} className="rounded-lg border p-3 text-sm"><p className="font-medium">{formatMoney(p.amount, p.currency)} · {p.description}</p><p className="text-ink-muted">{formatDate(p.paidAt)} · {p.accountName}</p><p className="break-all text-xs text-ink-subtle">Movimiento {p.id}</p></div>)}</div>}
           </CardContent>
         </Card>
 
@@ -249,10 +241,10 @@ export default function SupplierDetailPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            {nextDueDates.length === 0 && paymentsMade.length === 0 ? (
+            {nextDueDates.length === 0 ? (
               <EmptyState
                 title="Sin vencimientos registrados"
-                description="Las cuentas por pagar y sus vencimientos se incorporarán con el módulo financiero."
+                 description="No hay próximas obligaciones con vencimiento registrado."
               />
             ) : (
               <div className="space-y-2.5">

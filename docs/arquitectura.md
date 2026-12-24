@@ -1,6 +1,12 @@
 # Arquitectura — SF MOTOS Intelligence
 
-Estado actual: [Etapa 6 — finanzas manuales](etapa6-finanzas.md). Las secciones históricas siguientes describen la base de las etapas anteriores; la actualización financiera al final complementa esa arquitectura sin integrar aún la Etapa 7.
+Estado actual: [Etapa 7 — integración comercial y financiera](etapa7-integracion.md), sobre la [base financiera de Etapa 6](etapa6-finanzas.md). Las secciones históricas siguientes describen las etapas anteriores y no reemplazan los contratos actuales.
+
+## Integración actual (Etapa 7)
+
+Ventas y altas de adquisiciones importan `FinanceModule`. Toda escritura comercial con impacto financiero reutiliza `FinanceService.execute()`/`post()`, con el mismo bloqueo asesor, Decimal, validaciones de cuenta, libro inalterable e idempotencia persistida. El ciclo del cheque coordina también pagos/cuotas u obligaciones sin servicios financieros paralelos ni transacciones anidadas. Proveedores y portal leen los registros reales resultantes.
+
+La interfaz comparte `AccountSelect` y `useOperationKey` entre formularios. `/conciliacion` administra orígenes históricos explícitos; `UnitCostForm` vincula costos con egresos existentes o nuevos, sin doble asiento. No hay conversión de monedas ni reglas automáticas de interés. Ver contratos, pruebas y límites en la entrega de Etapa 7.
 
 ## Objetivo de la etapa
 

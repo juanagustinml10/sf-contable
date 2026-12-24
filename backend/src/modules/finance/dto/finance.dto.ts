@@ -253,6 +253,7 @@ export class PayPayableDto {
 }
 
 export class CreateCheckDto extends IdempotentDto {
+  @IsOptional() @IsUUID() payableId?: string;
   @IsIn(['RECEIVED', 'ISSUED'])
   type!: 'RECEIVED' | 'ISSUED';
 

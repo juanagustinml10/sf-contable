@@ -13,6 +13,7 @@ import { AuditService } from '../audit/audit.service';
 import { CreateSaleDto, SalePaymentInputDto } from './dto/create-sale.dto';
 import { ListSalesQueryDto } from './dto/list-sales.dto';
 import { CancelSaleDto } from './dto/cancel-sale.dto';
+import { FinanceService } from '../finance/finance.service';
 
 const SALE_SELECT = {
   id: true,
@@ -142,6 +143,7 @@ export class SalesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly finance: FinanceService,
   ) {}
 
   private async saveProof(fileId: string, data: string, prefix: string): Promise<string> {
@@ -241,6 +243,7 @@ export class SalesService {
     const status: PaymentStatus = isCheck ? 'PENDING_COLLECTION' : 'CONFIRMED';
     const paidAt = parseDateOnly(input.paidAt);
     const collectedAt = isCheck ? null : paidAt;
+    const account = await this.finance.compatibleAccount(tx, input.accountId, saleCurrency, method);
 
     const proofPath = input.proofData ? await this.saveProof(`${saleId}-proof`, input.proofData, 'proof') : null;
 
@@ -250,6 +253,9 @@ export class SalesService {
     const payment = await tx.payment.create({
       data: {
         receiptNumber,
+        purpose: label === 'Anticipo' ? 'DOWN_PAYMENT' : 'COLLECTION',
+        targetInstallmentId: (input as any).installmentId || null,
+        accountId: account.id,
         saleId,
         method,
         status,
@@ -267,7 +273,9 @@ export class SalesService {
 
     if (isCheck) {
       const photoPath = await this.saveProof(payment.id, input.checkPhotoData!, 'check');
-      await tx.check.create({
+      const duplicate = await tx.check.findFirst({ where: { number: input.checkNumber!.trim(), bankName: input.checkBank?.trim() || null, currency: saleCurrency, type: 'RECEIVED', status: { not: 'CANCELED' } } });
+      if (duplicate) throw new ConflictException('El cheque ya está registrado.');
+      const check = await tx.check.create({
         data: {
           type: 'RECEIVED',
           status: 'PENDING',
@@ -279,10 +287,15 @@ export class SalesService {
           issueDate: input.checkIssueDate ? parseDateOnly(input.checkIssueDate) : null,
           dueDate: parseDateOnly(input.checkDueDate!),
           paymentId: payment.id,
+          accountId: account.id,
           photoPath,
           notes: input.notes?.trim() || null,
         },
       });
+      await this.finance.post(tx, { accountId: account.id, currency: saleCurrency, direction: 'INCOME', type: 'CHECK_CUSTODY_IN', amount, occurredAt: new Date(), description: `Cartera: ${receiptNumber}`, createdById: actorId, sourceType: 'CHECK', sourceId: check.id, paymentId: payment.id, checkId: check.id, saleId, idempotencyKey: `payment:${payment.id}:custody` });
+      await this.audit.log({ actorUserId: actorId, actorType: 'ADMIN_USER', action: 'CHECK_CREATED', entityType: 'Check', entityId: check.id, summary: `Cheque recibido vinculado a ${receiptNumber}.`, after: { status: check.status, paymentId: payment.id, accountId: account.id, amount: amount.toFixed(2), currency: saleCurrency } }, tx);
+    } else {
+      await this.finance.post(tx, { accountId: account.id, currency: saleCurrency, direction: 'INCOME', type: allocations?.length ? 'INSTALLMENT_COLLECTION' : 'SALE_COLLECTION', amount, occurredAt: paidAt, description: `Cobro ${receiptNumber}`, createdById: actorId, sourceType: 'PAYMENT', sourceId: payment.id, paymentId: payment.id, saleId, paymentMethod: method, idempotencyKey: `payment:${payment.id}:collection` });
     }
 
     // Solo los pagos efectivamente cobrados se imputan a cuotas.
@@ -312,15 +325,12 @@ export class SalesService {
   }
 
   async create(dto: CreateSaleDto, actorId: string, ip?: string | null, ua?: string | null) {
-    if (dto.idempotencyKey) {
-      const existing = await this.prisma.sale.findUnique({ where: { idempotencyKey: dto.idempotencyKey }, select: { id: true } });
-      if (existing) return this.getById(existing.id);
-    }
+    if (!dto.idempotencyKey?.trim()) throw new BadRequestException('Se requiere clave de idempotencia.');
 
     const finalPrice = money(dto.finalPrice);
     const saleDate = parseDateOnly(dto.saleDate);
 
-    return this.prisma.$transaction(async (tx) => {
+    return this.finance.execute('sale.create', dto, actorId, async (tx) => {
       // Lock motorcycle row to prevent duplicate sales.
       await tx.$queryRaw`SELECT id FROM "Motorcycle" WHERE id = ${dto.motorcycleId}::uuid FOR UPDATE`;
       const motorcycle = await tx.motorcycle.findUnique({ where: { id: dto.motorcycleId } });
@@ -493,7 +503,7 @@ export class SalesService {
       },
     });
     if (!sale) throw new NotFoundException('Venta no encontrada.');
-    return this.serializeSaleDetail(sale);
+    return this.serializeSaleDetail({ ...sale, unitCosts: await this.finance.unitCosts(tx, sale.motorcycleId, sale.currency) });
   }
 
   async getById(id: string) {
@@ -509,7 +519,7 @@ export class SalesService {
       },
     });
     if (!sale) throw new NotFoundException('Venta no encontrada.');
-    return this.serializeSaleDetail(sale);
+    return this.serializeSaleDetail({ ...sale, unitCosts: await this.finance.unitCosts(this.prisma, sale.motorcycleId, sale.currency) });
   }
 
   private serializeSaleDetail(sale: any) {
@@ -517,8 +527,8 @@ export class SalesService {
     const purchasePrice = sale.motorcycle.purchasePrice ? dec2(sale.motorcycle.purchasePrice) : null;
     const referenceSalePrice = sale.motorcycle.salePrice ? dec2(sale.motorcycle.salePrice) : null;
     const grossProfit =
-      purchasePrice !== null && sale.motorcycle.currency === sale.currency
-        ? Number((sale.finalPrice.minus(sale.motorcycle.purchasePrice)).toFixed(2))
+      purchasePrice !== null && sale.motorcycle.currency === sale.currency && sale.unitCosts.comparable
+        ? Number((sale.finalPrice.minus(sale.motorcycle.purchasePrice).minus(sale.unitCosts.total)).toFixed(2))
         : null;
     const costWarning =
       purchasePrice !== null && sale.motorcycle.currency === sale.currency && new Prisma.Decimal(sale.finalPrice).lt(sale.motorcycle.purchasePrice);
@@ -560,6 +570,8 @@ export class SalesService {
         purchasePrice,
         referenceSalePrice,
         grossProfit,
+        additionalCosts: sale.unitCosts.items,
+        additionalCostsTotal: Number(sale.unitCosts.total.toFixed(2)),
         grossProfitLabel: purchasePrice === null ? 'Costo desconocido' : 'Ganancia bruta estimada',
         costWarning,
       },
@@ -689,7 +701,7 @@ export class SalesService {
   }
 
   async cancel(id: string, dto: CancelSaleDto, actorId: string, ip?: string | null, ua?: string | null) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.finance.execute(`sale.cancel:${id}`, dto, actorId, async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Sale" WHERE id = ${id}::uuid FOR UPDATE`;
       const sale = await tx.sale.findUnique({
         where: { id },
@@ -729,16 +741,12 @@ export class SalesService {
     });
   }
   async registerPayment(saleId: string, dto: any, actorId: string, ip?: string | null, ua?: string | null) {
-    if (dto.idempotencyKey) {
-      const existing = await this.prisma.payment.findUnique({ where: { idempotencyKey: dto.idempotencyKey }, select: { id: true, saleId: true } });
-      if (existing && existing.saleId === saleId) return this.getById(saleId);
-    }
-
-    return this.prisma.$transaction(async (tx) => {
+    if (!dto.idempotencyKey?.trim()) throw new BadRequestException('Se requiere clave de idempotencia.');
+    return this.finance.execute(`sale.payment:${saleId}`, dto, actorId, async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Sale" WHERE id = ${saleId}::uuid FOR UPDATE`;
       const sale = await tx.sale.findUnique({
         where: { id: saleId },
-        include: { installments: { orderBy: { number: 'asc' } }, payments: { where: { status: { in: ['CONFIRMED', 'PENDING_COLLECTION'] } } } },
+        include: { installments: { orderBy: { number: 'asc' } }, payments: { where: { status: { in: ['CONFIRMED', 'PENDING_COLLECTION'] } }, include: { allocations: true } } },
       });
       if (!sale) throw new NotFoundException('Venta no encontrada.');
       if (sale.status === 'CANCELLED') throw new BadRequestException('No se pueden registrar pagos en una venta anulada.');
@@ -764,7 +772,9 @@ export class SalesService {
           if (amount.gt(instBalance)) throw new BadRequestException('El importe supera el saldo pendiente de la cuota seleccionada.');
           allocations = [{ installmentId: inst.id, amount }];
         } else if (sale.type === 'FINANCED') {
-          let left = amount;
+          const allocated = sale.payments.filter(p => p.status === 'CONFIRMED').reduce((sum, p) => p.allocations.reduce((s, a) => s.plus(a.amount), sum), money(0));
+          const unpaidDownPayment = Prisma.Decimal.max(sale.downPayment.minus(collected.minus(allocated)), money(0));
+          let left = Prisma.Decimal.max(amount.minus(unpaidDownPayment), money(0));
           for (const inst of sale.installments) {
             if (left.lte(0)) break;
             if (inst.status === 'CANCELED' || inst.status === 'PAID') continue;
@@ -780,6 +790,10 @@ export class SalesService {
           }
         }
       } else {
+        if (dto.installmentId) {
+          const target = sale.installments.find(i => i.id === dto.installmentId);
+          if (!target || target.status === 'CANCELED' || amount.gt(target.totalAmount.minus(target.paidAmount))) throw new BadRequestException('Cuota ajena o importe superior al saldo de la cuota.');
+        }
         if (amount.gt(remaining.minus(pending))) {
           throw new BadRequestException('El importe del cheque supera el saldo pendiente considerando cheques ya registrados.');
         }
@@ -812,71 +826,31 @@ export class SalesService {
   }
 
   async confirmCollection(paymentId: string, dto: any, actorId: string, ip?: string | null, ua?: string | null) {
-    return this.prisma.$transaction(async (tx) => {
-      const payment = await tx.payment.findUnique({
-        where: { id: paymentId },
-        include: { sale: { include: { installments: { orderBy: { number: 'asc' } } } }, check: true },
-      });
-      if (!payment) throw new NotFoundException('Pago no encontrado.');
-      if (payment.status !== 'PENDING_COLLECTION') throw new BadRequestException('Solo se pueden confirmar pagos pendientes de acreditación.');
-      await tx.$queryRaw`SELECT id FROM "Sale" WHERE id = ${payment.saleId}::uuid FOR UPDATE`;
-
-      const collected = await tx.payment.aggregate({ where: { saleId: payment.saleId, status: 'CONFIRMED' }, _sum: { amount: true } });
-      const collectedAmount = new Prisma.Decimal(collected._sum.amount || 0);
-      const remaining = new Prisma.Decimal(payment.sale.finalPrice).minus(collectedAmount);
-      if (new Prisma.Decimal(payment.amount).gt(remaining)) {
-        throw new BadRequestException('No se puede confirmar la cobranza porque supera el saldo pendiente actual.');
-      }
-
-      const collectedAt = dto.collectedAt ? parseDateOnly(dto.collectedAt) : new Date();
-      await tx.payment.update({ where: { id: paymentId }, data: { status: 'CONFIRMED', collectedAt } });
-      if (payment.check) await tx.check.update({ where: { id: payment.check.id }, data: { status: 'CLEARED' } });
-
-      let left = new Prisma.Decimal(payment.amount);
-      for (const inst of payment.sale.installments) {
-        if (left.lte(0)) break;
-        if (inst.status === 'CANCELED' || inst.status === 'PAID') continue;
-        const balance = new Prisma.Decimal(inst.totalAmount).minus(inst.paidAmount);
-        if (balance.lte(0)) continue;
-        const take = Prisma.Decimal.min(left, balance);
-        await tx.paymentAllocation.create({ data: { paymentId: payment.id, installmentId: inst.id, amount: take } });
-        const newPaid = new Prisma.Decimal(inst.paidAmount).plus(take);
-        const fullyCovered = newPaid.gte(inst.totalAmount);
-        await tx.saleInstallment.update({ where: { id: inst.id }, data: { paidAmount: newPaid, status: fullyCovered ? 'PAID' : 'PARTIALLY_PAID', paidAt: fullyCovered ? collectedAt : inst.paidAt } });
-        left = left.minus(take);
-      }
-
-      await this.audit.log({
-        actorUserId: actorId, actorType: 'ADMIN_USER', action: 'PAYMENT_REGISTERED', entityType: 'Payment', entityId: payment.id,
-        summary: `Cobranza confirmada para pago ${payment.receiptNumber}.`,
-        before: { status: payment.status }, after: { status: 'CONFIRMED', collectedAt: collectedAt.toISOString() },
-        ipAddress: ip, userAgent: ua,
-      }, tx);
-
-      return this.getByIdTx(tx, payment.saleId);
-    });
+    const payment = await this.prisma.payment.findUnique({ where: { id: paymentId }, include: { check: true } });
+    if (!payment?.check) throw new NotFoundException('Cheque no encontrado.');
+    await this.finance.changeCheckStatus(payment.check.id, { status: 'CLEARED', settlementAccountId: dto.accountId, occurredAt: dto.collectedAt, idempotencyKey: dto.idempotencyKey }, actorId, ip, ua);
+    return this.getById(payment.saleId);
   }
 
   async voidPayment(paymentId: string, dto: any, actorId: string, ip?: string | null, ua?: string | null) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.finance.execute(`payment.void:${paymentId}`, dto, actorId, async (tx) => {
       const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { allocations: true, check: true, sale: true } });
       if (!payment) throw new NotFoundException('Pago no encontrado.');
       if (payment.status === 'VOIDED') throw new BadRequestException('El pago ya se encuentra anulado.');
       await tx.$queryRaw`SELECT id FROM "Sale" WHERE id = ${payment.saleId}::uuid FOR UPDATE`;
 
-      if (payment.status === 'CONFIRMED') {
-        for (const alloc of payment.allocations) {
-          const inst = await tx.saleInstallment.findUniqueOrThrow({ where: { id: alloc.installmentId } });
-          const newPaid = Prisma.Decimal.max(new Prisma.Decimal(inst.paidAmount).minus(alloc.amount), new Prisma.Decimal(0));
-          const total = new Prisma.Decimal(inst.totalAmount);
-          const fullyCovered = newPaid.gte(total);
-          await tx.saleInstallment.update({ where: { id: inst.id }, data: { paidAmount: newPaid, status: fullyCovered ? 'PAID' : (newPaid.gt(0) ? 'PARTIALLY_PAID' : 'PENDING'), paidAt: fullyCovered ? inst.paidAt : null } });
-        }
+      if (!payment.accountId) throw new BadRequestException('Conciliá el cobro histórico antes de revertirlo.');
+      const entries = await tx.financialMovement.findMany({ where: { paymentId, reversalOfId: null, reversedBy: null } });
+      const reconciliation = await tx.operationReconciliation.findUnique({ where: { sourceType_sourceId: { sourceType: 'PAYMENT', sourceId: paymentId } } });
+      if (reconciliation?.resolution === 'LINKED' && reconciliation.movementId) entries.push(await tx.financialMovement.findUniqueOrThrow({ where: { id: reconciliation.movementId } }));
+      if (reconciliation?.resolution === 'OPENING') await this.finance.post(tx, { accountId: payment.accountId, currency: payment.currency, direction: 'EXPENSE', type: 'REVERSAL', amount: payment.amount, occurredAt: new Date(), description: `Reversión cobro incluido en apertura ${payment.receiptNumber}`, sourceType: 'OPENING_PAYMENT_REVERSAL', sourceId: payment.id, paymentId: payment.id, createdById: actorId, notes: dto.reason, idempotencyKey: `opening-payment-reversal:${payment.id}` });
+      if (payment.check?.accountId) await this.finance.reverseCheck(tx, payment.check.id, actorId, dto.reason);
+      else await this.finance.reverseEntries(tx, entries, actorId, dto.reason);
+      await this.finance.restorePayment(tx, paymentId, actorId, dto.reason);
+      if (payment.check) {
+        await tx.check.update({ where: { id: payment.check.id }, data: { status: 'CANCELED', voidedAt: new Date() } });
+        await this.audit.log({ actorUserId: actorId, actorType: 'ADMIN_USER', action: 'CHECK_STATUS_CHANGED', entityType: 'Check', entityId: payment.check.id, summary: 'Cheque anulado junto con su cobro.', before: { status: payment.check.status }, after: { status: 'CANCELED', reason: dto.reason } }, tx);
       }
-
-      await tx.paymentAllocation.deleteMany({ where: { paymentId } });
-      await tx.payment.update({ where: { id: paymentId }, data: { status: 'VOIDED', voidedAt: new Date(), voidedById: actorId, voidReason: dto.reason?.trim() || null } });
-      if (payment.check) await tx.check.update({ where: { id: payment.check.id }, data: { status: 'CANCELED' } });
 
       await this.audit.log({
         actorUserId: actorId, actorType: 'ADMIN_USER', action: 'PAYMENT_VOIDED', entityType: 'Payment', entityId: paymentId,

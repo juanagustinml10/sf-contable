@@ -166,13 +166,18 @@ async function runSuite(file, namespace) {
 }
 
 try {
+  await runCommand('npm', ['run', 'build']);
   await prepareTestDatabase();
   await runSuite('etapa2.integration.mjs', `etapa2-${RUN_ID}`);
   await runSuite('etapa3.integration.mjs', `etapa3-${RUN_ID}`);
   await runSuite('etapa4.integration.mjs', `etapa4-${RUN_ID}`);
   await runSuite('etapa5.integration.mjs', `etapa5-${RUN_ID}`);
   await runSuite('etapa6.integration.mjs', `etapa6-${RUN_ID}`);
-  if (process.env.TEST_BROWSER === '1' || process.argv.includes('--browser')) await runSuite('etapa6.browser.mjs', `browser-${RUN_ID}`);
+  await runSuite('etapa7.integration.mjs', `etapa7-${RUN_ID}`);
+  if (process.env.TEST_BROWSER === '1' || process.argv.includes('--browser')) {
+    await runSuite('etapa6.browser.mjs', `browser-${RUN_ID}`);
+    await runSuite('etapa7.browser.mjs', `browser7-${RUN_ID}`);
+  }
   console.log('\nTodas las suites de integración pasaron contra la base de pruebas aislada.');
 } catch (e) {
   console.error('\nFalló la ejecución de pruebas de integración.', e.message);

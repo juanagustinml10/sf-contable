@@ -370,7 +370,7 @@ model Motorcycle {
   updatedAt      DateTime            @updatedAt
 
   supplier       Supplier?           @relation(fields: [supplierId], references: [id])
-  sale           Sale?
+   sale           Sale[]
   purchases      Purchase[]
   purchaseMovements FinancialMovement[] @relation("MotorcyclePurchaseMovement")
 
@@ -384,7 +384,7 @@ model Sale {
   id                 String     @id @default(uuid()) @db.Uuid
   saleNumber         String     @unique
   clientId           String     @db.Uuid
-  motorcycleId       String     @unique @db.Uuid
+  motorcycleId       String     @db.Uuid
   type               SaleType
   status             SaleStatus @default(CONFIRMED)
   listPrice          Decimal    @db.Decimal(14, 2) // Precio catálogo al momento de venta
@@ -411,6 +411,7 @@ model Sale {
   payments           Payment[]
 
   @@index([clientId])
+  @@index([motorcycleId])
   @@index([saleDate])
   @@index([status])
 }
@@ -440,6 +441,8 @@ model SaleInstallment {
 }
 
 model Payment {
+  targetInstallmentId String?     @db.Uuid
+  purpose          String        @default("COLLECTION")
   id               String        @id @default(uuid()) @db.Uuid
   receiptNumber    String        @unique
   saleId           String        @db.Uuid
@@ -510,6 +513,7 @@ model Supplier {
 }
 
 model AccountPayable {
+  purchaseId    String?       @db.Uuid
   id            String        @id @default(uuid()) @db.Uuid
   supplierId    String?       @db.Uuid
   creditorName  String
@@ -532,6 +536,7 @@ model AccountPayable {
   movements     FinancialMovement[]
 
   @@index([supplierId])
+  @@index([purchaseId])
   @@index([dueDate])
   @@index([status])
   @@index([creditorName])
@@ -663,6 +668,34 @@ model FinancialOperation {
   createdAt   DateTime @default(now())
 }
 
+model OperationReconciliation {
+  id          String   @id @default(uuid()) @db.Uuid
+  sourceType  String
+  sourceId    String   @db.Uuid
+  resolution  String
+  accountId   String   @db.Uuid
+  movementId  String?  @unique @db.Uuid
+  reason      String
+  actorId     String   @db.Uuid
+  createdAt   DateTime @default(now())
+
+  @@unique([sourceType, sourceId])
+}
+
+model MotorcycleCost {
+  id           String   @id @default(uuid()) @db.Uuid
+  motorcycleId String   @db.Uuid
+  description  String
+  amount       Decimal  @db.Decimal(14, 2)
+  currency     Currency
+  movementId   String?  @unique @db.Uuid
+  actorId      String   @db.Uuid
+  occurredAt   DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([motorcycleId])
+}
+
 model CashAudit {
   id              String          @id @default(uuid()) @db.Uuid
   accountId       String          @db.Uuid
@@ -687,6 +720,7 @@ model CashAudit {
 }
 
 model Check {
+  payableId           String?     @db.Uuid
   id                  String      @id @default(uuid()) @db.Uuid
   type                CheckType
   status              CheckStatus @default(PENDING)

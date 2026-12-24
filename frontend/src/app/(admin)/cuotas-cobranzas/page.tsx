@@ -14,6 +14,7 @@ import { Pagination } from "@/components/shared/pagination";
 import { apiFetch } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/utils";
 import { useAdminAuth } from "@/components/auth/auth-provider";
+import { AccountSelect, useOperationKey } from "@/components/finance/account-select";
 
 type InstallmentRow = {
   id: string; saleId: string; number: number; dueDate: string; amount: number; paidAmount: number; surchargeAmount: number; totalAmount: number; balance: number; currency: "ARS" | "USD"; status: string; isOverdue: boolean;
@@ -133,6 +134,8 @@ export default function CuotasCobranzasPage() {
 }
 
 function PaymentDialog({ installment, onClose, onSaved, onError }: { installment: InstallmentRow; onClose: () => void; onSaved: () => Promise<void>; onError: (m: string) => void }) {
+  const [accountId, setAccountId] = useState('');
+  const keyed = useOperationKey(true);
   const [saving, setSaving] = useState(false);
   const [amount, setAmount] = useState(String(installment.balance));
   const [method, setMethod] = useState<"CASH" | "BANK_TRANSFER" | "CHECK">("CASH");
@@ -144,12 +147,13 @@ function PaymentDialog({ installment, onClose, onSaved, onError }: { installment
   async function submit() {
     try {
       setSaving(true);
-      await apiFetch(`/sales/${installment.saleId}/payments`, { method: "POST", body: JSON.stringify({
+      await apiFetch(`/sales/${installment.saleId}/payments`, { method: "POST", body: JSON.stringify(keyed({
+        accountId,
         method, currency: installment.currency, amount, paidAt, reference: reference || null, notes: null,
-        installmentId: installment.id, idempotencyKey: crypto.randomUUID(),
+        installmentId: installment.id,
         ...(method === "BANK_TRANSFER" ? { proofData: proof || undefined } : {}),
         ...(method === "CHECK" ? { checkNumber, checkBank, checkDueDate, checkPhotoData: checkPhoto || undefined } : {}),
-      }) });
+      })) });
       await onSaved();
     } catch (e: any) { onError(e.message || "No se pudo registrar el pago."); }
     finally { setSaving(false); }
@@ -161,6 +165,7 @@ function PaymentDialog({ installment, onClose, onSaved, onError }: { installment
           <DialogTitle>Cobrar cuota {installment.number}</DialogTitle>
           <DialogDescription>{installment.sale.client.lastName}, {installment.sale.client.firstName} · {installment.sale.saleNumber} · saldo {formatMoney(installment.balance, installment.currency)}</DialogDescription>
         </DialogHeader>
+        <AccountSelect value={accountId} onChange={setAccountId} currency={installment.currency} method={method} />
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5"><Label>Importe</Label><Input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
