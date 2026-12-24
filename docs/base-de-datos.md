@@ -1,8 +1,10 @@
-# Base de datos — SF MOTOS Intelligence (Etapa 4)
+# Base de datos — SF MOTOS Intelligence
+
+Estado actual: [Etapa 6 — migraciones e integridad](etapa6-finanzas.md). Las verificaciones históricas de abajo corresponden a etapas anteriores.
 
 > Fuente de verdad: `backend/prisma/schema.prisma`  
 > Motor: **PostgreSQL** · Base de datos independiente: `sf_motos_intelligence`  
-> Migraciones aplicadas: `20261222175506_etapa2_base`, `20261223000100_etapa3_gestion`, `20261223000200_etapa4_motos`  
+> Migraciones versionadas hasta `20261223000600_etapa6_integridad`.
 > Base de pruebas separada: `sf_motos_intelligence_test` (gestionada por `backend/scripts/run-integration.mjs`)  
 > ORM: Prisma 6 · IDs: `UUID` (`@db.Uuid`) · Montos: `Decimal(14,2)` / `Decimal(14,6)` · Monedas: `ARS` / `USD`.
 
@@ -89,3 +91,9 @@ La migración `20261223000300_etapa4_integridad` agrega una secuencia para el c�
 - Recargos por cuotas vencidas (`SaleInstallment.surchargeAmount` preparado).
 - Modalidad de financiación (`Sale.installmentsCount`, `Sale.financedAmount` preparados).
 - Cotización de dólares (`ExchangeOperation.exchangeRate` y `SystemSetting` preparados).
+# Actualización Etapa 6
+
+Migraciones `20261223000500_etapa6_finanzas` y `20261223000600_etapa6_integridad`: categorías, transferencias, extensiones de cuentas/deudas/cheques/arqueos, `FinancialOperation` y triggers de libro inmutable, moneda, saldo, identidad de cuenta y cierre inmutable. Los saldos actuales se derivan del libro; apertura no se suma dos veces. Sin backfill comercial. Ver [detalles de Etapa 6](etapa6-finanzas.md).
+# Estado actual
+
+Ver [Etapa 6 — esquema, migraciones y conciliación](etapa6-finanzas.md). Las secciones históricas siguientes documentan la base anterior; no implican que las finanzas manuales sigan pendientes.

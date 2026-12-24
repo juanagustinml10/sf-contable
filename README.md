@@ -5,16 +5,16 @@ Proyecto independiente (no reutiliza repositorio, base de datos ni infraestructu
 
 ## Estado del proyecto
 
-**Etapa 4 implementada y verificada:** catálogo interno de motos exclusivamente administrativo (una unidad por registro), con ingreso/edición, precios en `Decimal`, costo de adquisición opcional, estados disponible/reservada/vendida, búsqueda y filtros, indicadores de capital conocido y costo desconocido, ficha individual con historial, fotografías protegidas y archivado no destructivo. Conserva la Etapa 3 (clientes, proveedores/agencias y portal del cliente aislado) y la base de la Etapa 2 (PostgreSQL real, autenticación, roles/permisos y auditoría).
+**Etapa 6: finanzas manuales implementadas.** Cuentas ARS/USD, apertura auditable, ingresos/egresos, transferencias atómicas, categorías, deudas con pagos parciales, cheques manuales, apertura/cierre de caja, resumen real, comprobantes protegidos y reversiones sin editar el libro financiero. Conserva clientes, proveedores, motos, ventas, cuotas, cobranzas y portal de las etapas aprobadas. Ver [entrega y operación de Etapa 6](docs/etapa6-finanzas.md).
 
-Los módulos operativos financieros (ventas, financiaciones, cuotas, cobranzas, caja/bancos, cuentas por pagar, cheques, cambio de monedas, reportes, IA y WhatsApp automático) siguen siendo placeholders o muestran datos demostrativos claramente etiquetados; su implementación real corresponde a una etapa posterior y requiere autorización. El ingreso de motos **no genera movimientos financieros ni deudas**; las relaciones con `Sale`, `Purchase`, `AccountPayable` y `FinancialMovement` están preparadas para esas etapas.
+**Etapa 7 NO habilitada:** ventas, cobranzas y compras no generan asientos financieros automáticos. Los cheques de ventas existentes se visualizan sin duplicarlos; continúan gestionándose desde Ventas hasta su integración conciliada. No hay importación retrospectiva. Cambio de monedas, reportes avanzados, IA y WhatsApp automático siguen pendientes. El ingreso de motos y el stock inicial no producen egresos ni deudas automáticos.
 
 ## Tecnologías
 
 - **Frontend:** Next.js 15, React 19, TypeScript, Tailwind CSS, shadcn/ui (patrón de componentes), Recharts, Lucide React.
 - **Backend:** NestJS 10, TypeScript.
 - **Base de datos:** PostgreSQL 18 (independiente, `sf_motos_intelligence`).
-- **ORM / migraciones:** Prisma 6 (`20261222175506_etapa2_base`, `20261223000100_etapa3_gestion`, `20261223000200_etapa4_motos`, `20261223000300_etapa4_integridad`).
+- **ORM / migraciones:** Prisma 6; migraciones versionadas hasta `20261223000600_etapa6_integridad` (incluye ventas de Etapa 5 e infraestructura financiera de Etapa 6).
 - **Seguridad:** bcryptjs (12 rounds), cookies HttpOnly + SameSite, CSRF, HMAC-SHA256 para códigos de portal, SHA-256 para tokens de sesión, fotografías validadas y servidas con autorización.
 
 ## Estructura del proyecto
@@ -153,13 +153,16 @@ npm run start:dev      # desarrollo (watch)
 npm run build          # compilar
 npm run start:prod     # ejecutar dist
 npm run prisma:seed    # seed idempotente
-npm test               # harness aislado: crea BD de pruebas, levanta backend propio y corre las tres suites
+npm test               # harness aislado: recrea SOLO la BD de pruebas y ejecuta Etapas 2 a 6
+npm run test:browser   # las mismas suites + Chromium móvil/escritorio (frontend de prueba en 3003)
 npm run test:direct    # ejecuta suites contra un backend ya activo (TEST_API_BASE)
 ```
 
-> `npm test` usa la base separada `sf_motos_intelligence_test` (la recrea en cada corrida), credenciales y pepper de prueba, y reinicia el backend con un `RATE_LIMIT_NAMESPACE` distinto por suite. Nunca modifica la base operativa ni debilita el límite real de 10 intentos / 15 min por IP. La prueba 11 de Etapa 2 agota deliberadamente ese límite dentro de su proceso aislado. Ejecuta 39 pruebas (12 de Etapa 2, 12 de Etapa 3 y 15 de Etapa 4). Las fotografías de prueba se guardan en una carpeta temporal independiente.
+> `npm test` usa la base separada `sf_motos_intelligence_test` (la recrea en cada corrida), credenciales y pepper de prueba, y reinicia el backend con un `RATE_LIMIT_NAMESPACE` distinto por suite. Nunca modifica la base operativa ni debilita los límites de autenticación. Ejecuta 72 pruebas: las 39 anteriores, 5 de Etapa 5 y 28 de Etapa 6. Las fotografías y comprobantes usan carpetas temporales independientes. Para los 6 flujos adicionales de navegador, instalar antes Chromium con `cd frontend; npx playwright install chromium` y ejecutar `npm run test:browser` desde `backend`. No ejecutar dos harness simultáneamente.
 
 ## Endpoints disponibles (Etapas 2, 3 y 4)
+
+Los endpoints financieros, permisos y contratos de la Etapa 6 se detallan en [docs/etapa6-finanzas.md](docs/etapa6-finanzas.md#api).
 
 | Método | Ruta | Descripción | Permiso |
 | --- | --- | --- | --- |
@@ -229,19 +232,15 @@ Los permisos se validan en el backend en cada endpoint (`AdminSessionGuard` + `C
 - Dashboard mantiene **datos de demostración claramente etiquetados**; el portal del cliente muestra únicamente sus datos personales reales y secciones financieras vacías hasta integrar los módulos financieros.
 - `/motos` y `/motos/[id]` son mobile-first (tarjetas en móvil, tabla en escritorio), con botón principal «Ingresar moto», buscador, filtros, estados diferenciados por color y alerta visible de unidades con costo de adquisición desconocido.
 
-## Reglas financieras preparadas (sin lógica operativa aún)
+## Reglas financieras vigentes
 
 - Importes `Decimal(14,2)` y `Decimal(14,6)` para cotizaciones; monedas `ARS`/`USD` conservadas por operación.
-- `FinancialMovement` con `idempotencyKey` única, vínculos a origen, `reversalOfId` para reversiones y estados explícitos (`CONFIRMED`, `PENDING`, `VOIDED`, `REVERSED`).
+- `FinancialMovement` es inalterable por triggers PostgreSQL. `reversalOfId` único enlaza contrapartidas; el estado mostrado `REVERSED` se deriva del vínculo, no de editar el original. `FinancialOperation` conserva idempotencia, huella de solicitud y respuesta en la misma transacción.
 - Separación entre efectivo disponible, capital invertido en motos, cuentas por cobrar y por pagar; cheques pendientes no computan como dinero bancario disponible; transferencias entre cuentas propias no son ingresos ni egresos operativos.
 - Pendientes de configuración definitiva: recargos por cuotas vencidas, modalidad de financiación y cotización USD (modelados como campos/`SystemSetting`, sin reglas hardcodeadas).
 
-## Próxima etapa (Etapa 5, pendiente de autorización)
+## Próxima etapa (Etapa 7, pendiente de autorización)
 
-- Ventas seleccionando una moto disponible del catálogo: carga automática del precio de referencia y precio final acordado editable (descuentos/aumentos), conservando ambos valores en el historial sin alterar el precio del catálogo.
-- Estado `SOLD` establecido únicamente por venta confirmada; `Sale.motorcycleId` único impide venta duplicada.
-- Compras a proveedores: pagadas totalmente (egreso), parcialmente (egreso + deuda), a crédito (cuenta por pagar) y stock inicial (sin egresos duplicados).
-- Financiaciones, cuotas, pagos e imputaciones.
-- Caja/bancos, movimientos reales, arqueos, cheques, cuentas por pagar y cambio de monedas.
-- Auditoría financiera transaccional con reversiones, gastos adicionales por moto, datos financieros reales en dashboard y portal cliente.
-- Notificaciones WhatsApp, predicción de flujo de caja, asistente IA, reportes y exportaciones.
+- Integrar cobros confirmados, compras pagadas/financiadas y sus reversiones con el servicio financiero centralizado.
+- Conciliar explícitamente históricos, cuentas iniciales, cartera y cheques de ventas para no duplicar capital.
+- Mantener stock inicial sin egresos retrospectivos. No activar estas integraciones sin autorización.

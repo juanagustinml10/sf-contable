@@ -42,6 +42,8 @@ function loadEnv(filePath) {
 
 const env = loadEnv(resolve(BACKEND, '.env'));
 if (!env.DATABASE_URL) throw new Error('DATABASE_URL no configurada en backend/.env');
+if (new URL(env.DATABASE_URL).pathname === `/${TEST_DB}`) throw new Error('La base operativa no puede ser la misma base que el harness va a recrear.');
+if ([3000, 3001, 3003].includes(PORT)) throw new Error('TEST_API_PORT no puede ocupar un puerto operativo o del frontend de pruebas.');
 
 const testUrl = new URL(env.DATABASE_URL);
 testUrl.pathname = `/${TEST_DB}`;
@@ -59,6 +61,8 @@ const baseEnv = {
   BOOTSTRAP_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
   RATE_LIMIT_NAMESPACE: `test-${RUN_ID}`,
   MOTORCYCLE_PHOTO_DIR: photoDirectory,
+  PAYMENT_PROOF_DIR: resolve(photoDirectory, 'payments'),
+  FINANCIAL_PROOF_DIR: resolve(photoDirectory, 'finance'),
 };
 
 function runCommand(command, args) {
@@ -166,6 +170,9 @@ try {
   await runSuite('etapa2.integration.mjs', `etapa2-${RUN_ID}`);
   await runSuite('etapa3.integration.mjs', `etapa3-${RUN_ID}`);
   await runSuite('etapa4.integration.mjs', `etapa4-${RUN_ID}`);
+  await runSuite('etapa5.integration.mjs', `etapa5-${RUN_ID}`);
+  await runSuite('etapa6.integration.mjs', `etapa6-${RUN_ID}`);
+  if (process.env.TEST_BROWSER === '1' || process.argv.includes('--browser')) await runSuite('etapa6.browser.mjs', `browser-${RUN_ID}`);
   console.log('\nTodas las suites de integración pasaron contra la base de pruebas aislada.');
 } catch (e) {
   console.error('\nFalló la ejecución de pruebas de integración.', e.message);

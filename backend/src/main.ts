@@ -12,6 +12,9 @@ async function bootstrap() {
   const motorcycleJson = json({ limit: '3mb' });
   const parseMotorcycleBody: RequestHandler = (req, res, next) => motorcycleJson(req, res, next);
   app.use('/api/motorcycles', parseMotorcycleBody);
+  const financialJson = json({ limit: '5mb' });
+  const parseFinancialBody: RequestHandler = (req, res, next) => financialJson(req, res, next);
+  app.use('/api/finance', parseFinancialBody);
   app.enableCors({
     origin: process.env.CORS_ORIGIN?.split(',').map((s) => s.trim()) ?? 'http://localhost:3000',
     credentials: true,

@@ -70,6 +70,7 @@ enum AccountType {
   CASH
   BANK
   WALLET
+  CHECK_WALLET
 }
 
 enum Currency {
@@ -95,6 +96,18 @@ enum MovementType {
   CHECK_REJECTION
   ADJUSTMENT
   REVERSAL
+  OPENING_BALANCE
+  MANUAL_INCOME
+  MANUAL_EXPENSE
+  ACCOUNT_PAYABLE_PAYMENT
+  ACCOUNT_PAYABLE_EXPENSE
+  CHECK_CUSTODY_IN
+  CHECK_CUSTODY_OUT
+  CHECK_CLEARING_IN
+  CHECK_CLEARING_OUT
+  CHECK_ISSUE
+  CHECK_SETTLEMENT
+  CHECK_BOUNCE
 }
 
 enum MovementDirection {
@@ -181,6 +194,21 @@ enum AuditAction {
   SALE_CANCELLED
   PAYMENT_REGISTERED
   PAYMENT_VOIDED
+  FINANCIAL_ACCOUNT_CREATED
+  FINANCIAL_ACCOUNT_UPDATED
+  FINANCIAL_ACCOUNT_STATUS_CHANGED
+  FINANCIAL_CATEGORY_CREATED
+  FINANCIAL_CATEGORY_UPDATED
+  FINANCIAL_MOVEMENT_CREATED
+  FINANCIAL_MOVEMENT_VOIDED
+  FINANCIAL_TRANSFER_CREATED
+  ACCOUNT_PAYABLE_CREATED
+  ACCOUNT_PAYABLE_UPDATED
+  ACCOUNT_PAYABLE_PAYMENT_REGISTERED
+  CHECK_CREATED
+  CHECK_UPDATED
+  CHECK_STATUS_CHANGED
+  CASH_AUDIT_CREATED
   PERMISSION_DENIED
 }
 
@@ -483,7 +511,9 @@ model Supplier {
 
 model AccountPayable {
   id            String        @id @default(uuid()) @db.Uuid
-  supplierId    String        @db.Uuid
+  supplierId    String?       @db.Uuid
+  creditorName  String
+  creditorPhone String?
   description   String
   category      String?
   totalAmount   Decimal       @db.Decimal(14, 2)
@@ -494,15 +524,17 @@ model AccountPayable {
   status        PayableStatus @default(PENDING)
   reference     String?
   notes         String?
+  createdById   String?       @db.Uuid
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  supplier      Supplier      @relation(fields: [supplierId], references: [id])
+  supplier      Supplier?     @relation(fields: [supplierId], references: [id])
   movements     FinancialMovement[]
 
   @@index([supplierId])
   @@index([dueDate])
   @@index([status])
+  @@index([creditorName])
 }
 
 model FinancialAccount {
@@ -510,7 +542,9 @@ model FinancialAccount {
   name           String
   type           AccountType
   currency       Currency
-  initialBalance Decimal     @default(0) @db.Decimal(14, 2)
+  bankName       String?
+  openingBalance Decimal     @default(0) @db.Decimal(14, 2) @map("initialBalance")
+  openingDate    DateTime    @default(now())
   isActive       Boolean     @default(true)
   notes          String?
   createdAt      DateTime    @default(now())
@@ -520,10 +554,49 @@ model FinancialAccount {
   payments       Payment[]
   cashAudits     CashAudit[]
   checks         Check[]     @relation("CheckAccount")
+  settlementChecks Check[]   @relation("CheckSettlementAccount")
   exchangesFrom  ExchangeOperation[] @relation("ExchangeFrom")
   exchangesTo    ExchangeOperation[] @relation("ExchangeTo")
+  transfersFrom  FinancialTransfer[] @relation("TransferFrom")
+  transfersTo    FinancialTransfer[] @relation("TransferTo")
 
   @@index([type, currency])
+  @@index([isActive, currency])
+}
+
+model FinancialCategory {
+  id          String            @id @default(uuid()) @db.Uuid
+  name        String
+  kind        MovementDirection
+  isSystem    Boolean           @default(false)
+  isActive    Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  movements   FinancialMovement[]
+
+  @@unique([name, kind])
+  @@index([kind, isActive])
+}
+
+model FinancialTransfer {
+  id             String           @id @default(uuid()) @db.Uuid
+  occurredAt     DateTime
+  amount         Decimal          @db.Decimal(14, 2)
+  currency       Currency
+  fromAccountId  String           @db.Uuid
+  toAccountId    String           @db.Uuid
+  reference      String?
+  notes          String?
+  idempotencyKey String?          @unique
+  createdById    String?          @db.Uuid
+  createdAt      DateTime         @default(now())
+
+  fromAccount    FinancialAccount @relation("TransferFrom", fields: [fromAccountId], references: [id])
+  toAccount      FinancialAccount @relation("TransferTo", fields: [toAccountId], references: [id])
+  movements      FinancialMovement[]
+
+  @@index([occurredAt])
 }
 
 model FinancialMovement {
@@ -535,11 +608,18 @@ model FinancialMovement {
   amount           Decimal          @db.Decimal(14, 2)
   currency         Currency
   accountId        String           @db.Uuid
+  categoryId       String?          @db.Uuid
+  transferId       String?          @db.Uuid
   counterpartyName String?
   description      String
   reference        String?
+  notes            String?
+  proofPath        String?
+  paymentMethod    String?
   idempotencyKey   String?          @unique
   externalRef      String?
+  sourceType       String?
+  sourceId         String?
 
   saleId           String?          @db.Uuid
   paymentId        String?          @db.Uuid
@@ -554,6 +634,8 @@ model FinancialMovement {
   updatedAt        DateTime         @updatedAt
 
   account          FinancialAccount @relation(fields: [accountId], references: [id])
+  category         FinancialCategory? @relation(fields: [categoryId], references: [id])
+  transfer         FinancialTransfer? @relation(fields: [transferId], references: [id])
   payment          Payment?         @relation(fields: [paymentId], references: [id])
   payable          AccountPayable?  @relation(fields: [payableId], references: [id])
   motorcycle       Motorcycle?      @relation("MotorcyclePurchaseMovement", fields: [motorcycleId], references: [id])
@@ -567,16 +649,34 @@ model FinancialMovement {
   @@index([accountId, occurredAt])
   @@index([type])
   @@index([status])
+  @@index([categoryId])
+  @@index([transferId])
+}
+
+// The result and request are committed with the ledger, never in a process cache.
+model FinancialOperation {
+  key         String   @id
+  actorId     String   @db.Uuid
+  operation   String
+  requestHash String
+  result      Json
+  createdAt   DateTime @default(now())
 }
 
 model CashAudit {
   id              String          @id @default(uuid()) @db.Uuid
   accountId       String          @db.Uuid
   auditedAt       DateTime
+  periodFrom      DateTime?
+  periodTo        DateTime?
+  openingBalance  Decimal         @default(0) @db.Decimal(14, 2)
+  periodIncome    Decimal         @default(0) @db.Decimal(14, 2)
+  periodExpense   Decimal         @default(0) @db.Decimal(14, 2)
   expectedBalance Decimal         @db.Decimal(14, 2)
   countedBalance  Decimal         @db.Decimal(14, 2)
   difference      Decimal         @db.Decimal(14, 2)
   notes           String?
+  status          String          @default("CONFIRMED")
   createdById     String?         @db.Uuid
   createdAt       DateTime        @default(now())
 
@@ -587,30 +687,38 @@ model CashAudit {
 }
 
 model Check {
-  id             String      @id @default(uuid()) @db.Uuid
-  type           CheckType
-  status         CheckStatus @default(PENDING)
-  number         String
-  bankName       String?
-  issuerName     String?
-  amount         Decimal     @db.Decimal(14, 2)
-  currency       Currency    @default(ARS)
-  issueDate      DateTime?
-  dueDate        DateTime
-  accountId      String?     @db.Uuid
-  paymentId      String?     @unique @db.Uuid
-  photoPath      String?
-  reference      String?
-  notes          String?
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  id                  String      @id @default(uuid()) @db.Uuid
+  type                CheckType
+  status              CheckStatus @default(PENDING)
+  number              String
+  bankName            String?
+  issuerName          String?
+  beneficiaryName     String?
+  amount              Decimal     @db.Decimal(14, 2)
+  currency            Currency    @default(ARS)
+  issueDate           DateTime?
+  dueDate             DateTime
+  accountId           String?     @db.Uuid
+  settlementAccountId String?     @db.Uuid
+  paymentId           String?     @unique @db.Uuid
+  photoPath           String?
+  reference           String?
+  notes               String?
+  clearedAt           DateTime?
+  deliveredAt         DateTime?
+  rejectedAt          DateTime?
+  voidedAt            DateTime?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
 
-  account        FinancialAccount? @relation("CheckAccount", fields: [accountId], references: [id])
-  payment        Payment?    @relation(fields: [paymentId], references: [id])
-  movements      FinancialMovement[]
+  account             FinancialAccount? @relation("CheckAccount", fields: [accountId], references: [id])
+  settlementAccount   FinancialAccount? @relation("CheckSettlementAccount", fields: [settlementAccountId], references: [id])
+  payment             Payment?    @relation(fields: [paymentId], references: [id])
+  movements           FinancialMovement[]
 
   @@index([status, dueDate])
   @@index([number])
+  @@index([settlementAccountId])
 }
 
 model ExchangeOperation {

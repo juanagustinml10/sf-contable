@@ -11,6 +11,7 @@ import { SuppliersModule } from './modules/suppliers/suppliers.module';
 import { MotorcyclesModule } from './modules/motorcycles/motorcycles.module';
 import { SalesModule } from './modules/sales/sales.module';
 import { InstallmentsModule } from './modules/installments/installments.module';
+import { FinanceModule } from './modules/finance/finance.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { InstallmentsModule } from './modules/installments/installments.module';
     MotorcyclesModule,
     SalesModule,
     InstallmentsModule,
+    FinanceModule,
     // Próximas etapas: Sales, Installments, Transactions,
     // AccountsPayable, CashBanks, Checks, CurrencyExchange,
     // Reports, Notifications, AiAssistant.

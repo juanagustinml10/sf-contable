@@ -1,0 +1,152 @@
+-- Etapa 6: infraestructura financiera manual
+
+-- Enums
+ALTER TYPE "AccountType" ADD VALUE IF NOT EXISTS 'CHECK_WALLET';
+
+ALTER TYPE "MovementType" ADD VALUE IF NOT EXISTS 'OPENING_BALANCE';
+ALTER TYPE "MovementType" ADD VALUE IF NOT EXISTS 'MANUAL_INCOME';
+ALTER TYPE "MovementType" ADD VALUE IF NOT EXISTS 'MANUAL_EXPENSE';
+ALTER TYPE "MovementType" ADD VALUE IF NOT EXISTS 'ACCOUNT_PAYABLE_PAYMENT';
+ALTER TYPE "MovementType" ADD VALUE IF NOT EXISTS 'ACCOUNT_PAYABLE_EXPENSE';
+ALTER TYPE "MovementType" ADD VALUE IF NOT EXISTS 'CHECK_CUSTODY_IN';
+ALTER TYPE "MovementType" ADD VALUE IF NOT EXISTS 'CHECK_CUSTODY_OUT';
+ALTER TYPE "MovementType" ADD VALUE IF NOT EXISTS 'CHECK_CLEARING_IN';
+ALTER TYPE "MovementType" ADD VALUE IF NOT EXISTS 'CHECK_CLEARING_OUT';
+ALTER TYPE "MovementType" ADD VALUE IF NOT EXISTS 'CHECK_ISSUE';
+ALTER TYPE "MovementType" ADD VALUE IF NOT EXISTS 'CHECK_SETTLEMENT';
+ALTER TYPE "MovementType" ADD VALUE IF NOT EXISTS 'CHECK_BOUNCE';
+
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'FINANCIAL_ACCOUNT_CREATED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'FINANCIAL_ACCOUNT_UPDATED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'FINANCIAL_ACCOUNT_STATUS_CHANGED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'FINANCIAL_CATEGORY_CREATED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'FINANCIAL_CATEGORY_UPDATED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'FINANCIAL_MOVEMENT_CREATED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'FINANCIAL_MOVEMENT_VOIDED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'FINANCIAL_TRANSFER_CREATED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'ACCOUNT_PAYABLE_CREATED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'ACCOUNT_PAYABLE_UPDATED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'ACCOUNT_PAYABLE_PAYMENT_REGISTERED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'CHECK_CREATED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'CHECK_UPDATED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'CHECK_STATUS_CHANGED';
+ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'CASH_AUDIT_CREATED';
+
+-- FinancialAccount
+ALTER TABLE "FinancialAccount"
+  ADD COLUMN IF NOT EXISTS "bankName" TEXT,
+  ADD COLUMN IF NOT EXISTS "openingDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE INDEX IF NOT EXISTS "FinancialAccount_isActive_currency_idx" ON "FinancialAccount"("isActive", "currency");
+
+-- FinancialCategory
+CREATE TABLE IF NOT EXISTS "FinancialCategory" (
+  "id" UUID NOT NULL,
+  "name" TEXT NOT NULL,
+  "kind" "MovementDirection" NOT NULL,
+  "isSystem" BOOLEAN NOT NULL DEFAULT false,
+  "isActive" BOOLEAN NOT NULL DEFAULT true,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "FinancialCategory_pkey" PRIMARY KEY ("id")
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "FinancialCategory_name_kind_key" ON "FinancialCategory"("name", "kind");
+CREATE INDEX IF NOT EXISTS "FinancialCategory_kind_isActive_idx" ON "FinancialCategory"("kind", "isActive");
+
+-- FinancialTransfer
+CREATE TABLE IF NOT EXISTS "FinancialTransfer" (
+  "id" UUID NOT NULL,
+  "occurredAt" TIMESTAMP(3) NOT NULL,
+  "amount" DECIMAL(14,2) NOT NULL,
+  "currency" "Currency" NOT NULL,
+  "fromAccountId" UUID NOT NULL,
+  "toAccountId" UUID NOT NULL,
+  "reference" TEXT,
+  "notes" TEXT,
+  "idempotencyKey" TEXT,
+  "createdById" UUID,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "FinancialTransfer_pkey" PRIMARY KEY ("id")
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "FinancialTransfer_idempotencyKey_key" ON "FinancialTransfer"("idempotencyKey");
+CREATE INDEX IF NOT EXISTS "FinancialTransfer_occurredAt_idx" ON "FinancialTransfer"("occurredAt");
+
+-- FinancialMovement extra columns
+ALTER TABLE "FinancialMovement"
+  ADD COLUMN IF NOT EXISTS "categoryId" UUID,
+  ADD COLUMN IF NOT EXISTS "transferId" UUID,
+  ADD COLUMN IF NOT EXISTS "notes" TEXT,
+  ADD COLUMN IF NOT EXISTS "proofPath" TEXT,
+  ADD COLUMN IF NOT EXISTS "sourceType" TEXT,
+  ADD COLUMN IF NOT EXISTS "sourceId" TEXT;
+
+CREATE INDEX IF NOT EXISTS "FinancialMovement_categoryId_idx" ON "FinancialMovement"("categoryId");
+CREATE INDEX IF NOT EXISTS "FinancialMovement_transferId_idx" ON "FinancialMovement"("transferId");
+
+-- AccountPayable
+ALTER TABLE "AccountPayable"
+  ALTER COLUMN "supplierId" DROP NOT NULL,
+  ADD COLUMN IF NOT EXISTS "creditorName" TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS "createdById" UUID;
+
+UPDATE "AccountPayable" ap
+SET "creditorName" = COALESCE(s."name", 'Proveedor')
+FROM "Supplier" s
+WHERE ap."supplierId" = s."id" AND (ap."creditorName" IS NULL OR ap."creditorName" = '');
+
+CREATE INDEX IF NOT EXISTS "AccountPayable_creditorName_idx" ON "AccountPayable"("creditorName");
+
+-- Check
+ALTER TABLE "Check"
+  ADD COLUMN IF NOT EXISTS "beneficiaryName" TEXT,
+  ADD COLUMN IF NOT EXISTS "settlementAccountId" UUID,
+  ADD COLUMN IF NOT EXISTS "clearedAt" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "deliveredAt" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "rejectedAt" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "voidedAt" TIMESTAMP(3);
+
+CREATE INDEX IF NOT EXISTS "Check_settlementAccountId_idx" ON "Check"("settlementAccountId");
+
+-- CashAudit
+ALTER TABLE "CashAudit"
+  ADD COLUMN IF NOT EXISTS "periodFrom" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "periodTo" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "openingBalance" DECIMAL(14,2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS "periodIncome" DECIMAL(14,2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS "periodExpense" DECIMAL(14,2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS "status" TEXT NOT NULL DEFAULT 'CONFIRMED';
+
+-- FKs
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'FinancialTransfer_fromAccountId_fkey') THEN
+    ALTER TABLE "FinancialTransfer" ADD CONSTRAINT "FinancialTransfer_fromAccountId_fkey" FOREIGN KEY ("fromAccountId") REFERENCES "FinancialAccount"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'FinancialTransfer_toAccountId_fkey') THEN
+    ALTER TABLE "FinancialTransfer" ADD CONSTRAINT "FinancialTransfer_toAccountId_fkey" FOREIGN KEY ("toAccountId") REFERENCES "FinancialAccount"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'FinancialMovement_categoryId_fkey') THEN
+    ALTER TABLE "FinancialMovement" ADD CONSTRAINT "FinancialMovement_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES "FinancialCategory"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'FinancialMovement_transferId_fkey') THEN
+    ALTER TABLE "FinancialMovement" ADD CONSTRAINT "FinancialMovement_transferId_fkey" FOREIGN KEY ("transferId") REFERENCES "FinancialTransfer"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Check_settlementAccountId_fkey') THEN
+    ALTER TABLE "Check" ADD CONSTRAINT "Check_settlementAccountId_fkey" FOREIGN KEY ("settlementAccountId") REFERENCES "FinancialAccount"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+END $$;
+
+-- Seed default expense categories (idempotent)
+INSERT INTO "FinancialCategory" ("id","name","kind","isSystem","isActive","createdAt","updatedAt") VALUES
+  ('10000000-0000-0000-0000-000000000001','Impuestos','EXPENSE',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+  ('10000000-0000-0000-0000-000000000002','Servicios','EXPENSE',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+  ('10000000-0000-0000-0000-000000000003','Alquiler','EXPENSE',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+  ('10000000-0000-0000-0000-000000000004','Sueldos','EXPENSE',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+  ('10000000-0000-0000-0000-000000000005','Proveedores','EXPENSE',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+  ('10000000-0000-0000-0000-000000000006','Mantenimiento','EXPENSE',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+  ('10000000-0000-0000-0000-000000000007','Publicidad','EXPENSE',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+  ('10000000-0000-0000-0000-000000000008','Gastos administrativos','EXPENSE',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+  ('10000000-0000-0000-0000-000000000009','Otros gastos','EXPENSE',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+  ('10000000-0000-0000-0000-000000000101','Venta de servicios','INCOME',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+  ('10000000-0000-0000-0000-000000000102','Cobranza manual','INCOME',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+  ('10000000-0000-0000-0000-000000000103','Otros ingresos','INCOME',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+ON CONFLICT ("name", "kind") DO NOTHING;

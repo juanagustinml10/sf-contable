@@ -1,4 +1,6 @@
-# Arquitectura — SF MOTOS Intelligence (Etapa 4)
+# Arquitectura — SF MOTOS Intelligence
+
+Estado actual: [Etapa 6 — finanzas manuales](etapa6-finanzas.md). Las secciones históricas siguientes describen la base de las etapas anteriores; la actualización financiera al final complementa esa arquitectura sin integrar aún la Etapa 7.
 
 ## Objetivo de la etapa
 
@@ -81,3 +83,6 @@ Implementar el catálogo interno de motos para administración (una unidad por r
 - Fuente/manejo de cotización USD/ARS.
 
 Estos puntos se modelan en `SystemSetting` y campos preparados, sin reglas hardcodeadas.
+# Actualización Etapa 6
+
+El módulo `backend/src/modules/finance` concentra operaciones manuales y expone `FinanceService` para integración futura, aún deshabilitada. Usa transacciones PostgreSQL, bloqueos, Decimal, idempotencia persistente y libro append-only. La UI compartida está en `frontend/src/components/finance/finance-workspace.tsx`. Ver [contratos, seguridad y conciliación](etapa6-finanzas.md).
