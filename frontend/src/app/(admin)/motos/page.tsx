@@ -1,4 +1,6 @@
 "use client";
+import { useSearchParams } from 'next/navigation';
+import { useQuickAction } from '@/lib/use-quick-action';
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -27,14 +29,8 @@ import { MotorcycleFormDialog, loadMotorcycleSuppliers } from "@/components/moto
 import { apiFetch } from "@/lib/api";
 import { useAdminAuth } from "@/components/auth/auth-provider";
 import { formatDate, formatMoney } from "@/lib/utils";
+import { currencyLabel } from "@/lib/display-labels";
 import type { MotorcycleListResponse, MotorcycleRow, MotorcycleStatus, SupplierRow } from "@/types/entities";
-
-const STATUS_LABEL: Record<MotorcycleStatus, string> = {
-  AVAILABLE: "Disponible",
-  RESERVED: "Reservada",
-  SOLD: "Vendida",
-  INACTIVE: "Archivada",
-};
 
 function statusBadge(status: MotorcycleStatus) {
   if (status === "AVAILABLE") return <Badge variant="success">Disponible</Badge>;
@@ -75,7 +71,11 @@ export default function MotosPage() {
 
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
-  const [status, setStatus] = useState<"ACTIVE" | "ALL" | MotorcycleStatus>("ACTIVE");
+  const routeQuery = useSearchParams();
+  const routeStatus = routeQuery.get('estado');
+  const [status, setStatus] = useState<"ACTIVE" | "ALL" | MotorcycleStatus>(() => routeStatus && ['AVAILABLE', 'SOLD', 'ALL', 'RESERVED', 'INACTIVE'].includes(routeStatus) ? routeStatus as MotorcycleStatus | 'ALL' : 'AVAILABLE');
+  useEffect(() => { if (routeStatus && ['AVAILABLE', 'SOLD', 'ALL', 'RESERVED', 'INACTIVE'].includes(routeStatus)) { setStatus(routeStatus as MotorcycleStatus | 'ALL'); setPage(1); } }, [routeStatus]);
+  useQuickAction('nueva', () => { setEditing(null); setFormOpen(true); }, canWrite);
   const [supplierId, setSupplierId] = useState("");
   const [page, setPage] = useState(1);
   const LIMIT = 10;
@@ -112,7 +112,7 @@ export default function MotosPage() {
   function clearFilters() {
     setSearch("");
     setAppliedSearch("");
-    setStatus("ACTIVE");
+    setStatus("AVAILABLE");
     setSupplierId("");
     setPage(1);
   }
@@ -145,7 +145,7 @@ export default function MotosPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink">Motos</h1>
           <p className="mt-1 text-sm text-ink-muted">
-            Catálogo interno de unidades individuales. Sin tienda pública ni movimientos financieros automáticos.
+            Tus motos, una por una. Consultá disponibilidad, precios y costos.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -214,7 +214,7 @@ export default function MotosPage() {
       <Card>
         <CardHeader>
           <CardTitle>Buscar y filtrar</CardTitle>
-          <CardDescription>Por marca, modelo, código interno, chasis o número de motor.</CardDescription>
+          <CardDescription>Por marca, modelo, chasis o número de motor.</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSearch} className="space-y-3">
@@ -298,7 +298,7 @@ export default function MotosPage() {
                         <Link href={`/motos/${m.id}`} className="block truncate text-sm font-semibold text-ink hover:text-brand">
                           {m.brand} {m.model}
                         </Link>
-                        <p className="text-xs text-ink-muted">{m.internalCode} · {m.currency}</p>
+                        <p className="text-xs text-ink-muted">{m.year || 'Año sin indicar'} · {currencyLabel(m.currency)}</p>
                         <div className="mt-1 flex flex-wrap gap-1.5">
                           {statusBadge(m.status)}
                           {m.purchasePrice === null && <Badge variant="warning">Costo desconocido</Badge>}
@@ -371,7 +371,7 @@ export default function MotosPage() {
                                 {m.brand} {m.model}
                               </Link>
                               <p className="text-xs text-ink-subtle">
-                                {m.internalCode}{m.year ? ` · ${m.year}` : ""}{m.color ? ` · ${m.color}` : ""}
+                                {m.year || 'Año sin indicar'}{m.color ? ` · ${m.color}` : ""}
                               </p>
                             </div>
                           </div>
@@ -437,7 +437,7 @@ export default function MotosPage() {
         motorcycle={editing}
         suppliers={suppliers}
         onSaved={() => {
-          setNotice({ type: "success", message: editing ? "Moto actualizada correctamente." : "Moto ingresada correctamente. No se generaron movimientos financieros." });
+          setNotice({ type: "success", message: editing ? "Moto actualizada correctamente." : "Moto ingresada correctamente." });
           load();
         }}
       />

@@ -15,6 +15,8 @@ import { apiFetch } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/utils";
 import { useAdminAuth } from "@/components/auth/auth-provider";
 import { AccountSelect, useOperationKey } from "@/components/finance/account-select";
+import { AdditionalInfo } from '@/components/shared/additional-info';
+import { useSearchParams } from 'next/navigation';
 
 type InstallmentRow = {
   id: string; saleId: string; number: number; dueDate: string; amount: number; paidAmount: number; surchargeAmount: number; totalAmount: number; balance: number; currency: "ARS" | "USD"; status: string; isOverdue: boolean;
@@ -24,14 +26,19 @@ type Paginated<T> = { items: T[]; total: number; page: number; limit: number; to
 
 export default function CuotasCobranzasPage() {
   const { can } = useAdminAuth();
-  const canWrite = can("sales.write");
+  const canWrite = can("sales.write") && can('finance.movements.write') && can('finance.accounts.read');
   const [items, setItems] = useState<InstallmentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [search, setSearch] = useState(""); const [appliedSearch, setAppliedSearch] = useState("");
-  const [status, setStatus] = useState("ALL"); const [sortBy, setSortBy] = useState("dueDate");
+  const routeQuery = useSearchParams();
+  const requestedStatus = routeQuery.get('estado');
+  const requestedClient = routeQuery.get('cliente');
+  const [status, setStatus] = useState(() => requestedStatus && ['PENDING', 'OVERDUE', 'PAID', 'ALL', 'PARTIALLY_PAID'].includes(requestedStatus) ? requestedStatus : 'PENDING'); const [sortBy, setSortBy] = useState("dueDate");
   const [page, setPage] = useState(1); const [total, setTotal] = useState(0); const [totalPages, setTotalPages] = useState(1);
   const [paying, setPaying] = useState<InstallmentRow | null>(null);
+  useEffect(() => { if (requestedStatus && ['PENDING', 'OVERDUE', 'PAID', 'ALL', 'PARTIALLY_PAID'].includes(requestedStatus)) { setStatus(requestedStatus); setPage(1); } }, [requestedStatus]);
+  useEffect(() => { if (requestedClient) { setSearch(requestedClient); setAppliedSearch(requestedClient); setPage(1); } }, [requestedClient]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -39,7 +46,14 @@ export default function CuotasCobranzasPage() {
       const params = new URLSearchParams({ page: String(page), limit: "10", sortBy, sortDir: "asc" });
       if (appliedSearch) params.set("q", appliedSearch);
       if (status !== "ALL") params.set("status", status);
-      const data = await apiFetch<Paginated<InstallmentRow>>(`/installments?${params.toString()}`);
+      let data: Paginated<InstallmentRow>;
+      if (status === 'PENDING') {
+        params.delete('status'); params.set('limit', '50');
+        const all: InstallmentRow[] = [];
+        for (let index = 1; ; index++) { params.set('page', String(index)); const batch = await apiFetch<Paginated<InstallmentRow>>(`/installments?${params}`); all.push(...batch.items); if (index >= batch.totalPages) break; }
+        const pending = all.filter(i => i.balance > 0 && i.status !== 'CANCELED');
+        data = { items: pending.slice((page - 1) * 10, page * 10), total: pending.length, page, limit: 10, totalPages: Math.max(1, Math.ceil(pending.length / 10)) };
+      } else data = await apiFetch<Paginated<InstallmentRow>>(`/installments?${params.toString()}`);
       setItems(data.items); setTotal(data.total); setTotalPages(data.totalPages);
     } catch (e) { setNotice({ type: "error", message: e instanceof Error ? e.message : "No se pudieron cargar las cuotas." }); }
     finally { setLoading(false); }
@@ -165,17 +179,18 @@ function PaymentDialog({ installment, onClose, onSaved, onError }: { installment
           <DialogTitle>Cobrar cuota {installment.number}</DialogTitle>
           <DialogDescription>{installment.sale.client.lastName}, {installment.sale.client.firstName} · {installment.sale.saleNumber} · saldo {formatMoney(installment.balance, installment.currency)}</DialogDescription>
         </DialogHeader>
-        <AccountSelect value={accountId} onChange={setAccountId} currency={installment.currency} method={method} />
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5"><Label>Importe</Label><Input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
-            <div className="space-y-1.5"><Label>Fecha</Label><Input type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label htmlFor="installment-amount">Importe</Label><Input id="installment-amount" type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
             <div className="space-y-1.5 sm:col-span-2"><Label>Medio de pago</Label><select value={method} onChange={(e) => setMethod(e.target.value as any)} className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm"><option value="CASH">Efectivo</option><option value="BANK_TRANSFER">Transferencia bancaria</option><option value="CHECK">Cheque</option></select></div>
           </div>
+          <AccountSelect autoSelect value={accountId} onChange={setAccountId} currency={installment.currency} method={method} />
           {method === "BANK_TRANSFER" && <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><Label>Referencia</Label><Input value={reference} onChange={(e) => setReference(e.target.value)} /></div><div className="space-y-1.5"><Label>Comprobante</Label><Input type="file" accept="image/*,application/pdf" onChange={(e) => onFile(e.target.files?.[0] || null, setProof)} /></div></div>}
           {method === "CHECK" && <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><Label>N° cheque</Label><Input value={checkNumber} onChange={(e) => setCheckNumber(e.target.value)} /></div><div className="space-y-1.5"><Label>Banco</Label><Input value={checkBank} onChange={(e) => setCheckBank(e.target.value)} /></div><div className="space-y-1.5"><Label>Vencimiento</Label><Input type="date" value={checkDueDate} onChange={(e) => setCheckDueDate(e.target.value)} /></div><div className="space-y-1.5"><Label>Foto cheque</Label><Input type="file" accept="image/*" onChange={(e) => onFile(e.target.files?.[0] || null, setCheckPhoto)} /></div></div>}
           {method === "CHECK" && <p className="text-xs text-ink-muted">El cheque quedará pendiente de acreditación. No se marcará la cuota como pagada hasta confirmar el cobro.</p>}
-          <div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancelar</Button><Button onClick={submit} disabled={saving}>{saving ? "Guardando..." : "Registrar cobro"}</Button></div>
+          <div className="space-y-1.5"><Label htmlFor="installment-paid-at">Fecha del cobro</Label><Input id="installment-paid-at" type="date" value={paidAt} onChange={e => setPaidAt(e.target.value)} /></div>
+          <p className="text-sm text-ink-muted">Después de este pago quedarán {formatMoney(Math.max(0, installment.balance - Number(amount || 0)), installment.currency)} en la cuota{method === 'CHECK' ? ', una vez acreditado el cheque' : ''}.</p>
+          <div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancelar</Button><Button onClick={submit} disabled={saving || !accountId}>{saving ? "Guardando..." : "Confirmar cobro"}</Button></div>
         </div>
       </DialogContent>
     </Dialog>

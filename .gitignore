@@ -4,6 +4,7 @@ node_modules/
 # Builds
 .next/
 .next-e2e/
+.next-etapa8/
 test-results/
 playwright-report/
 dist/

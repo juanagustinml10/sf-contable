@@ -16,6 +16,10 @@ import { apiFetch } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/utils";
 import { useAdminAuth } from "@/components/auth/auth-provider";
 import { AccountSelect, useOperationKey } from "@/components/finance/account-select";
+import { AdditionalInfo } from '@/components/shared/additional-info';
+import { useQuickAction } from '@/lib/use-quick-action';
+import { useSearchParams } from 'next/navigation';
+import { currencyLabel, displayLabel } from '@/lib/display-labels';
 
 type SaleRow = {
   id: string; saleNumber: string; saleDate: string; type: "CASH" | "FINANCED"; status: string; currency: "ARS" | "USD";
@@ -50,6 +54,7 @@ function emptyInstallments(count: number, firstDueDate: string, financedAmount: 
 export default function VentasPage() {
   const { can } = useAdminAuth();
   const canWrite = can("sales.write");
+  const canCreateSale = canWrite && can("finance.movements.write") && can('finance.accounts.read');
   const [items, setItems] = useState<SaleRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: "success" | "error"; message: string } | null>(null);
@@ -57,6 +62,10 @@ export default function VentasPage() {
   const [status, setStatus] = useState("ALL"); const [type, setType] = useState("ALL");
   const [page, setPage] = useState(1); const [total, setTotal] = useState(0); const [totalPages, setTotalPages] = useState(1);
   const [open, setOpen] = useState(false);
+  useQuickAction('nueva', () => setOpen(true), canCreateSale);
+  const routeQuery = useSearchParams();
+  const requestedClientId = routeQuery.get('cliente');
+  const requestedSale = routeQuery.get('venta');
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detail, setDetail] = useState<SaleDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -81,6 +90,7 @@ export default function VentasPage() {
     catch (e) { setNotice({ type: "error", message: e instanceof Error ? e.message : "No se pudo cargar la venta." }); }
     finally { setDetailLoading(false); }
   }
+  useEffect(() => { if (requestedSale) void openDetail(requestedSale); }, [requestedSale]);
 
   async function cancelSale(id: string) {
     const reason = window.prompt("Motivo de anulación (opcional):") ?? undefined;
@@ -101,7 +111,7 @@ export default function VentasPage() {
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="icon" onClick={load} aria-label="Recargar" className="min-h-10 min-w-10"><RefreshCw className="h-4 w-4" /></Button>
-          {canWrite && <Button onClick={() => setOpen(true)} className="flex-1 sm:flex-none"><Plus className="h-4 w-4" />Nueva venta</Button>}
+          {canCreateSale && <Button onClick={() => setOpen(true)} className="flex-1 sm:flex-none"><Plus className="h-4 w-4" />Nueva venta</Button>}
         </div>
       </div>
       {notice && <StatusMessage type={notice.type} message={notice.message} onClose={() => setNotice(null)} />}
@@ -186,7 +196,7 @@ export default function VentasPage() {
         </CardContent>
       </Card>
 
-      <CreateSaleDialog open={open} onOpenChange={setOpen} onSaved={async (sale) => { setOpen(false); setNotice({ type: "success", message: `Venta ${sale.sale.saleNumber} registrada.` }); setPage(1); await load(); setDetailId(sale.sale.id); setDetail(sale); }} />
+      <CreateSaleDialog open={open} onOpenChange={setOpen} initialClientId={requestedClientId} onSaved={async (sale) => { setOpen(false); setNotice({ type: "success", message: `Venta ${sale.sale.saleNumber} registrada.` }); setPage(1); await load(); setDetailId(sale.sale.id); setDetail(sale); }} />
 
       <Dialog open={!!detailId} onOpenChange={(v) => { if (!v) { setDetailId(null); setDetail(null); } }}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
@@ -199,7 +209,7 @@ export default function VentasPage() {
             <div className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-sm">
                 <Info label="Cliente" value={`${detail.client.lastName}, ${detail.client.firstName}`} />
-                <Info label="Moto" value={`${detail.motorcycle.brand} ${detail.motorcycle.model} (${detail.motorcycle.internalCode})`} />
+                <Info label="Moto" value={`${detail.motorcycle.brand} ${detail.motorcycle.model}`} />
                 <Info label="Fecha" value={formatDate(detail.sale.saleDate)} />
                 <Info label="Modalidad" value={detail.sale.type === "CASH" ? "Contado" : "Financiada"} />
                 <Info label="Precio referencia" value={formatMoney(detail.pricing.listPrice, detail.sale.currency)} />
@@ -214,7 +224,8 @@ export default function VentasPage() {
               {detail.installments?.length > 0 && (
                 <div>
                   <h3 className="text-sm font-semibold text-ink mb-2">Cuotas</h3>
-                  <div className="overflow-x-auto">
+                  <div className="space-y-2 sm:hidden">{detail.installments.map((i: any) => <div key={i.id} className="rounded-xl bg-surface-alt p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong>Cuota {i.number}</strong><span>{displayLabel(i.status)}</span></div><p className="mt-1 text-xs text-ink-muted">Vence {formatDate(i.dueDate)}</p><p className="mt-2">Saldo {formatMoney(i.balance, i.currency)} · Abonado {formatMoney(i.paidAmount, i.currency)}</p></div>)}</div>
+                  <div className="hidden overflow-x-auto sm:block">
                     <table className="w-full min-w-[640px] text-sm">
                       <thead><tr className="border-b text-left text-xs text-ink-subtle"><th className="pb-2 pr-2">#</th><th className="pb-2 pr-2">Vence</th><th className="pb-2 pr-2">Importe</th><th className="pb-2 pr-2">Abonado</th><th className="pb-2 pr-2">Saldo</th><th className="pb-2">Estado</th></tr></thead>
                       <tbody>{detail.installments.map((i: any) => (<tr key={i.id} className="border-b last:border-0"><td className="py-2 pr-2">{i.number}</td><td className="py-2 pr-2">{formatDate(i.dueDate)}</td><td className="py-2 pr-2">{formatMoney(i.totalAmount, i.currency)}</td><td className="py-2 pr-2">{formatMoney(i.paidAmount, i.currency)}</td><td className="py-2 pr-2">{formatMoney(i.balance, i.currency)}</td><td className="py-2">{i.status === "PAID" ? "Pagada" : i.status === "PARTIALLY_PAID" ? "Parcial" : i.status === "OVERDUE" ? "Vencida" : i.status === "CANCELED" ? "Anulada" : "Pendiente"}</td></tr>))}</tbody>
@@ -231,15 +242,15 @@ export default function VentasPage() {
                       <div key={p.id} className="rounded-lg border border-surface-border p-3 text-sm flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <div>
                           <p className="font-medium text-ink">{p.receiptNumber} · {formatMoney(p.amount, p.currency)}</p>
-                          <p className="text-xs text-ink-muted">{formatDate(p.paidAt)} · {p.method} · {p.status === "CONFIRMED" ? "Cobrado" : p.status === "PENDING_COLLECTION" ? "Pendiente de acreditación" : "Anulado"} {p.reference ? `· Ref: ${p.reference}` : ""}</p>
-                          {p.check && <p className="text-xs text-ink-muted">Cheque {p.check.number} · {p.check.bankName || "Banco s/d"} · vence {formatDate(p.check.dueDate)} · {p.check.status}</p>}
+                          <p className="text-xs text-ink-muted">{formatDate(p.paidAt)} · {displayLabel(p.method)} · {p.status === "CONFIRMED" ? "Cobrado" : p.status === "PENDING_COLLECTION" ? "Pendiente de acreditación" : "Anulado"} {p.reference ? `· Comprobante: ${p.reference}` : ""}</p>
+                          {p.check && <p className="text-xs text-ink-muted">Cheque {p.check.number} · {p.check.bankName || "Banco sin indicar"} · vence {formatDate(p.check.dueDate)} · {displayLabel(p.check.status)}</p>}
                         </div>
                         <div className="flex flex-wrap gap-2">
                           {p.proofUrl && <a className="text-xs text-brand underline" href={`/api${p.proofUrl}`} target="_blank" rel="noreferrer">Comprobante</a>}
                           {p.check?.photoUrl && <a className="text-xs text-brand underline" href={`/api${p.check.photoUrl}`} target="_blank" rel="noreferrer">Foto cheque</a>}
-                          {canWrite && p.status === "PENDING_COLLECTION" && <ConfirmCheck payment={p} onDone={async () => { await openDetail(detail.sale.id); await load(); }} onError={message => setNotice({ type: 'error', message })} />}
-                          {canWrite && p.check && p.status !== 'VOIDED' && <Button size="sm" variant="outline" onClick={async () => { const reason = window.prompt('Motivo de rechazo del cheque:'); if (!reason?.trim()) return; try { await apiFetch(`/finance/checks/${p.check.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'REJECTED', reason }) }); await openDetail(detail.sale.id); await load(); } catch (e: any) { setNotice({ type: 'error', message: e.message }); } }}>Rechazar cheque</Button>}
-                          {canWrite && p.status !== "VOIDED" && <Button size="sm" variant="ghost" onClick={async () => { const reason = window.prompt("Motivo de anulación/reversión:") ?? undefined; if (reason === undefined) return; try { await apiFetch(`/sales/payments/${p.id}/void`, { method: "POST", body: JSON.stringify({ reason: reason || null }) }); await openDetail(detail.sale.id); await load(); } catch (e: any) { setNotice({ type: "error", message: e.message }); } }}>Anular</Button>}
+                          {canCreateSale && can('finance.checks.write') && p.status === "PENDING_COLLECTION" && <ConfirmCheck payment={p} onDone={async () => { await openDetail(detail.sale.id); await load(); }} onError={message => setNotice({ type: 'error', message })} />}
+                          {canWrite && can('finance.checks.write') && p.check && p.status !== 'VOIDED' && <Button size="sm" variant="outline" onClick={async () => { const reason = window.prompt('Motivo de rechazo del cheque:'); if (!reason?.trim()) return; try { await apiFetch(`/finance/checks/${p.check.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'REJECTED', reason }) }); await openDetail(detail.sale.id); await load(); } catch (e: any) { setNotice({ type: 'error', message: e.message }); } }}>Rechazar cheque</Button>}
+                          {canWrite && can('finance.movements.write') && p.status !== "VOIDED" && <Button size="sm" variant="ghost" onClick={async () => { const reason = window.prompt("Motivo de anulación/reversión:") ?? undefined; if (reason === undefined) return; try { await apiFetch(`/sales/payments/${p.id}/void`, { method: "POST", body: JSON.stringify({ reason: reason || null }) }); await openDetail(detail.sale.id); await load(); } catch (e: any) { setNotice({ type: "error", message: e.message }); } }}>Anular</Button>}
                         </div>
                       </div>
                     ))}
@@ -248,7 +259,7 @@ export default function VentasPage() {
               </div>
 
               <div className="flex flex-wrap gap-2">
-                {canWrite && detail.sale.status === "CONFIRMED" && <RegisterPaymentButton sale={detail} onDone={async () => { await openDetail(detail.sale.id); await load(); }} onError={(m) => setNotice({ type: "error", message: m })} />}
+                {canCreateSale && detail.sale.status === "CONFIRMED" && <RegisterPaymentButton sale={detail} onDone={async () => { await openDetail(detail.sale.id); await load(); }} onError={(m) => setNotice({ type: "error", message: m })} />}
                 {canWrite && detail.sale.status === "CONFIRMED" && detail.payments.every((p: any) => p.status === "VOIDED") && (
                   <Button variant="outline" onClick={() => cancelSale(detail.sale.id)}>Anular venta</Button>
                 )}
@@ -275,7 +286,7 @@ function ConfirmCheck({ payment, onDone, onError }: { payment: any; onDone: () =
 // Continue in next chunk by appending components
 // (components below)
 
-function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOpenChange: (v: boolean) => void; onSaved: (sale: any) => void }) {
+function CreateSaleDialog({ open, onOpenChange, onSaved, initialClientId }: { open: boolean; onOpenChange: (v: boolean) => void; onSaved: (sale: any) => void; initialClientId?: string | null }) {
   const [cashAccount, setCashAccount] = useState("");
   const [dpAccount, setDpAccount] = useState("");
   const keyed = useOperationKey(open);
@@ -309,16 +320,16 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
 
   useEffect(() => {
     if (!open) return;
-    setClientId(''); setMotorcycleId(''); setType('CASH'); setFinalPrice(''); setNotes(''); setDownPayment('0'); setPlan([]); setCashAmount(''); setCashAccount(''); setDpAccount(''); setCashMethod('CASH'); setDpMethod('CASH'); setCollectDownPayment(false); setCashRef(''); setCashProof(''); setCheckNumber(''); setCheckBank(''); setCheckPhoto(''); setDpCheckNumber(''); setDpCheckBank(''); setDpCheckPhoto('');
+    setClientId(initialClientId || ''); setMotorcycleId(''); setType('CASH'); setFinalPrice(''); setNotes(''); setDownPayment('0'); setPlan([]); setCashAmount(''); setCashAccount(''); setDpAccount(''); setCashMethod('CASH'); setDpMethod('CASH'); setCollectDownPayment(false); setCashRef(''); setCashProof(''); setCheckNumber(''); setCheckBank(''); setCheckPhoto(''); setDpCheckNumber(''); setDpCheckBank(''); setDpCheckPhoto('');
     setLoading(true); setError(null);
     apiFetch<{ clients: OptionClient[]; motorcycles: OptionMoto[] }>("/sales/options")
       .then((d) => setOptions(d))
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [open]);
+  }, [open, initialClientId]);
 
   const selectedMoto = useMemo(() => options?.motorcycles.find((m) => m.id === motorcycleId) || null, [options, motorcycleId]);
-  useEffect(() => { if (selectedMoto) { setFinalPrice(String(selectedMoto.salePrice)); } }, [selectedMoto]);
+  useEffect(() => { if (selectedMoto) { setFinalPrice(String(selectedMoto.salePrice)); setCashAmount(String(selectedMoto.salePrice)); } }, [selectedMoto]);
 
   const financedAmount = useMemo(() => {
     const fp = Number(finalPrice || 0); const dp = Number(downPayment || 0);
@@ -329,6 +340,13 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
     const count = Math.max(1, Number(installmentsCount || 1));
     setPlan(emptyInstallments(count, firstDueDate, financedAmount));
   }
+
+  // El plan de cuotas iguales se prepara automáticamente al elegir financiación.
+  useEffect(() => {
+    if (type !== 'FINANCED' || !firstDueDate || financedAmount <= 0) return;
+    const count = Math.max(1, Number(installmentsCount || 1));
+    setPlan(emptyInstallments(count, firstDueDate, financedAmount));
+  }, [type, installmentsCount, firstDueDate, financedAmount]);
 
   const planTotal = useMemo(() => Number(plan.reduce((acc, r) => acc + Number(r.amount || 0), 0).toFixed(2)), [plan]);
   const planDiff = Number((planTotal - financedAmount).toFixed(2));
@@ -389,33 +407,29 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
           <div className="space-y-4">
             {error && <StatusMessage type="error" message={error} />}
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5"><Label>Cliente</Label>
-                <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm">
+              <div className="space-y-1.5"><Label htmlFor="sale-client">Cliente</Label>
+                <select id="sale-client" value={clientId} onChange={(e) => setClientId(e.target.value)} className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm">
                   <option value="">Seleccionar cliente</option>
                   {options?.clients.map((c) => <option key={c.id} value={c.id}>{c.lastName}, {c.firstName} · DNI {c.documentNumber}</option>)}
                 </select>
               </div>
-              <div className="space-y-1.5"><Label>Moto disponible</Label>
-                <select value={motorcycleId} onChange={(e) => setMotorcycleId(e.target.value)} className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm">
+              <div className="space-y-1.5"><Label htmlFor="sale-motorcycle">Moto disponible</Label>
+                <select id="sale-motorcycle" value={motorcycleId} onChange={(e) => setMotorcycleId(e.target.value)} className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm">
                   <option value="">Seleccionar moto</option>
-                  {options?.motorcycles.map((m) => <option key={m.id} value={m.id}>{m.internalCode} · {m.brand} {m.model} {m.year || ""} ({m.currency} {m.salePrice})</option>)}
+                  {options?.motorcycles.map((m) => <option key={m.id} value={m.id}>{m.brand} {m.model} {m.year || ""} ({currencyLabel(m.currency)} {m.salePrice})</option>)}
                 </select>
               </div>
             </div>
 
-            {selectedMoto && (
-              <div className="rounded-lg border border-surface-border bg-surface-muted p-3 text-sm grid gap-2 sm:grid-cols-3">
-                <div><p className="text-ink-muted">Precio referencia</p><p className="font-medium">{formatMoney(selectedMoto.salePrice, selectedMoto.currency)}</p></div>
-                <div><p className="text-ink-muted">Costo conocido</p><p className="font-medium">{selectedMoto.purchasePrice == null ? "No cargado" : formatMoney(selectedMoto.purchasePrice, selectedMoto.currency)}</p></div>
-                <div><p className="text-ink-muted">Moneda</p><p className="font-medium">{selectedMoto.currency}</p></div>
-              </div>
-            )}
-
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="space-y-1.5"><Label>Fecha de venta</Label><Input type="date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} /></div>
-              <div className="space-y-1.5"><Label>Precio final acordado</Label><Input type="number" min="0" step="0.01" value={finalPrice} onChange={(e) => setFinalPrice(e.target.value)} /></div>
-              <div className="space-y-1.5"><Label>Modalidad</Label>
-                <select value={type} onChange={(e) => setType(e.target.value as any)} className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5"><Label htmlFor="sale-price">Precio final acordado</Label><Input id="sale-price" type="number" min="0" step="0.01" value={finalPrice} onChange={(e) => { setFinalPrice(e.target.value); if (type === 'CASH') setCashAmount(e.target.value); }} /></div>
+              <div className="space-y-1.5"><Label htmlFor="sale-type">Modalidad</Label>
+                <select id="sale-type" value={type} onChange={(e) => {
+                  const next = e.target.value as 'CASH' | 'FINANCED';
+                  setType(next);
+                  if (next === 'FINANCED' && !firstDueDate) setFirstDueDate(new Date().toISOString().slice(0, 10));
+                  if (next === 'CASH') setPlan([]);
+                }} className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm">
                   <option value="CASH">Contado</option><option value="FINANCED">Financiado</option>
                 </select>
               </div>
@@ -424,8 +438,7 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
 
             {type === "CASH" && (
               <div className="rounded-lg border border-surface-border p-4 space-y-3">
-                <h3 className="text-sm font-semibold text-ink">Pago de contado (opcional)</h3>
-                <AccountSelect value={cashAccount} onChange={setCashAccount} currency={selectedMoto?.currency || 'ARS'} method={cashMethod} />
+                <h3 className="text-sm font-semibold text-ink">¿Cómo te pagan?</h3>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5"><Label>Importe abonado</Label><Input type="number" min="0" step="0.01" value={cashAmount} onChange={(e) => setCashAmount(e.target.value)} /></div>
                   <div className="space-y-1.5"><Label>Medio</Label>
@@ -433,8 +446,8 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
                       <option value="CASH">Efectivo</option><option value="BANK_TRANSFER">Transferencia bancaria</option><option value="CHECK">Cheque</option>
                     </select>
                   </div>
-                  <div className="space-y-1.5"><Label>Fecha de pago</Label><Input type="date" value={cashPaidAt} onChange={(e) => setCashPaidAt(e.target.value)} /></div>
                 </div>
+                <AccountSelect autoSelect value={cashAccount} onChange={setCashAccount} currency={selectedMoto?.currency || 'ARS'} method={cashMethod} />
                 {cashMethod === "BANK_TRANSFER" && (
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5"><Label>Referencia</Label><Input value={cashRef} onChange={(e) => setCashRef(e.target.value)} placeholder="Comprobante / operación" /></div>
@@ -456,7 +469,7 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
             {type === "FINANCED" && (
               <div className="rounded-lg border border-surface-border p-4 space-y-3">
                 <h3 className="text-sm font-semibold text-ink">Financiación</h3>
-                <div className="grid gap-3 sm:grid-cols-4">
+                <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5"><Label>Anticipo</Label><Input type="number" min="0" step="0.01" value={downPayment} onChange={(e) => setDownPayment(e.target.value)} /></div>
                   <div className="space-y-1.5"><Label>Importe financiado</Label><Input value={financedAmount.toFixed(2)} readOnly /></div>
                   <div className="space-y-1.5"><Label>Cantidad de cuotas</Label><Input type="number" min="1" step="1" value={installmentsCount} onChange={(e) => setInstallmentsCount(e.target.value)} /></div>
@@ -469,7 +482,7 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
                 {collectDownPayment && Number(downPayment) > 0 && (
                   <div className="rounded-lg border border-surface-border p-3 space-y-3">
                     <p className="text-sm font-medium text-ink">Cobro de anticipo</p>
-                    <AccountSelect value={dpAccount} onChange={setDpAccount} currency={selectedMoto?.currency || 'ARS'} method={dpMethod} />
+                    <AccountSelect autoSelect value={dpAccount} onChange={setDpAccount} currency={selectedMoto?.currency || 'ARS'} method={dpMethod} />
                     <div className="grid gap-3 sm:grid-cols-3">
                       <div className="space-y-1.5"><Label>Medio</Label><select value={dpMethod} onChange={(e) => setDpMethod(e.target.value as any)} className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm"><option value="CASH">Efectivo</option><option value="BANK_TRANSFER">Transferencia</option><option value="CHECK">Cheque</option></select></div>
                       <div className="space-y-1.5"><Label>Fecha</Label><Input type="date" value={dpPaidAt} onChange={(e) => setDpPaidAt(e.target.value)} /></div>
@@ -483,7 +496,8 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
                 {plan.length > 0 && (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2"><p className="text-sm font-medium text-ink">Vista previa del plan</p><p className={`text-xs ${Math.abs(planDiff) < 0.01 ? "text-emerald-700" : "text-red-700"}`}>Suma cuotas: {planTotal.toFixed(2)} / Financiado: {financedAmount.toFixed(2)}</p></div>
-                    <div className="overflow-x-auto">
+                    <div className="space-y-3 sm:hidden">{plan.map((row, idx) => <div key={row.number} className="space-y-2 rounded-xl bg-surface-alt p-3"><p className="text-sm font-medium">Cuota {row.number}</p><Input aria-label={`Vencimiento de cuota ${row.number}`} type="date" value={row.dueDate} onChange={e => setPlan(current => current.map((r, i) => i === idx ? { ...r, dueDate: e.target.value } : r))} /><Input aria-label={`Importe de cuota ${row.number}`} type="number" min="0" step="0.01" value={row.amount} onChange={e => setPlan(current => current.map((r, i) => i === idx ? { ...r, amount: e.target.value } : r))} /></div>)}</div>
+                    <div className="hidden overflow-x-auto sm:block">
                       <table className="w-full min-w-[520px] text-sm"><thead><tr className="border-b text-left text-xs text-ink-subtle"><th className="pb-2 pr-2">#</th><th className="pb-2 pr-2">Vencimiento</th><th className="pb-2">Importe</th></tr></thead>
                         <tbody>{plan.map((row, idx) => (
                           <tr key={row.number} className="border-b last:border-0">
@@ -499,7 +513,18 @@ function CreateSaleDialog({ open, onOpenChange, onSaved }: { open: boolean; onOp
               </div>
             )}
 
-            <div className="space-y-1.5"><Label>Observaciones</Label><Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notas internas de la operación" /></div>
+            <div className="space-y-3">
+              {selectedMoto && <div className="rounded-lg bg-surface-alt p-3 text-sm grid gap-2 sm:grid-cols-2">
+                <div><p className="text-ink-muted">Precio de referencia</p><p className="font-medium">{formatMoney(selectedMoto.salePrice, selectedMoto.currency)}</p></div>
+                <div><p className="text-ink-muted">Costo conocido</p><p className="font-medium">{selectedMoto.purchasePrice == null ? "No cargado" : formatMoney(selectedMoto.purchasePrice, selectedMoto.currency)}</p></div>
+              </div>}
+              <div className="space-y-1.5"><Label htmlFor="sale-date">Fecha de venta</Label><Input id="sale-date" type="date" value={saleDate} onChange={e => setSaleDate(e.target.value)} /></div>
+              {type === 'CASH' && <div className="space-y-1.5"><Label htmlFor="sale-paid-at">Fecha de pago</Label><Input id="sale-paid-at" type="date" value={cashPaidAt} onChange={e => setCashPaidAt(e.target.value)} /></div>}
+            </div>
+            <AdditionalInfo>
+              <div className="space-y-1.5"><Label>Observaciones</Label><Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Una nota para recordar" /></div>
+            </AdditionalInfo>
+            <div className="rounded-xl bg-surface-alt p-3 text-sm"><p>Total de la venta: {formatMoney(Number(finalPrice || 0), selectedMoto?.currency || 'ARS')}</p><p>{(type === 'CASH' ? cashMethod : dpMethod) === 'CHECK' ? 'Cheque a acreditar' : 'Dinero que ingresa ahora'}: {formatMoney(Number(type === 'CASH' ? cashAmount || 0 : collectDownPayment ? downPayment || 0 : 0), selectedMoto?.currency || 'ARS')}</p><p>Las cuotas futuras no ingresan a la cuenta hasta cobrarlas.</p></div>
 
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
@@ -548,17 +573,19 @@ function RegisterPaymentButton({ sale, onDone, onError }: { sale: any; onDone: (
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Registrar pago</DialogTitle><DialogDescription>Saldo pendiente: {formatMoney(sale.totals.balance, sale.sale.currency)}</DialogDescription></DialogHeader>
-          <AccountSelect value={accountId} onChange={setAccountId} currency={sale.sale.currency} method={method} />
+          <AccountSelect autoSelect value={accountId} onChange={setAccountId} currency={sale.sale.currency} method={method} />
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5"><Label>Importe</Label><Input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
-              <div className="space-y-1.5"><Label>Fecha</Label><Input type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} /></div>
               <div className="space-y-1.5"><Label>Medio</Label><select value={method} onChange={(e) => setMethod(e.target.value as any)} className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm"><option value="CASH">Efectivo</option><option value="BANK_TRANSFER">Transferencia bancaria</option><option value="CHECK">Cheque</option></select></div>
-              {sale.sale.type === "FINANCED" && <div className="space-y-1.5"><Label>Imputar a cuota (opcional)</Label><select value={installmentId} onChange={(e) => setInstallmentId(e.target.value)} className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm"><option value="">Imputación automática</option>{pendingInstallments.map((i: any) => <option key={i.id} value={i.id}>Cuota {i.number} · saldo {formatMoney(i.balance, i.currency)}</option>)}</select></div>}
             </div>
-            {method === "BANK_TRANSFER" && <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><Label>Referencia</Label><Input value={reference} onChange={(e) => setReference(e.target.value)} /></div><div className="space-y-1.5"><Label>Comprobante</Label><Input type="file" accept="image/*,application/pdf" onChange={(e) => onFile(e.target.files?.[0] || null, setProof)} /></div></div>}
-            {method === "CHECK" && <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><Label>N° cheque</Label><Input value={checkNumber} onChange={(e) => setCheckNumber(e.target.value)} /></div><div className="space-y-1.5"><Label>Banco</Label><Input value={checkBank} onChange={(e) => setCheckBank(e.target.value)} /></div><div className="space-y-1.5"><Label>Vencimiento</Label><Input type="date" value={checkDueDate} onChange={(e) => setCheckDueDate(e.target.value)} /></div><div className="space-y-1.5"><Label>Foto cheque</Label><Input type="file" accept="image/*" onChange={(e) => onFile(e.target.files?.[0] || null, setCheckPhoto)} /></div></div>}
-            {method === "CHECK" && <p className="text-xs text-ink-muted">El cheque quedará pendiente de acreditación y no se marcará como cobrado hasta confirmarlo.</p>}
+            <div className="space-y-3">
+              <div className="space-y-1.5"><Label htmlFor="payment-date">Fecha</Label><Input id="payment-date" type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} /></div>
+              {sale.sale.type === "FINANCED" && <div className="space-y-1.5"><Label>Imputar a cuota (opcional)</Label><select value={installmentId} onChange={(e) => setInstallmentId(e.target.value)} className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm"><option value="">Imputación automática</option>{pendingInstallments.map((i: any) => <option key={i.id} value={i.id}>Cuota {i.number} · saldo {formatMoney(i.balance, i.currency)}</option>)}</select></div>}
+              {method === "BANK_TRANSFER" && <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><Label>Referencia</Label><Input value={reference} onChange={(e) => setReference(e.target.value)} /></div><div className="space-y-1.5"><Label>Comprobante</Label><Input type="file" accept="image/*,application/pdf" onChange={(e) => onFile(e.target.files?.[0] || null, setProof)} /></div></div>}
+              {method === "CHECK" && <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><Label>N° cheque</Label><Input value={checkNumber} onChange={(e) => setCheckNumber(e.target.value)} /></div><div className="space-y-1.5"><Label>Banco</Label><Input value={checkBank} onChange={(e) => setCheckBank(e.target.value)} /></div><div className="space-y-1.5"><Label>Vencimiento</Label><Input type="date" value={checkDueDate} onChange={(e) => setCheckDueDate(e.target.value)} /></div><div className="space-y-1.5"><Label>Foto cheque</Label><Input type="file" accept="image/*" onChange={(e) => onFile(e.target.files?.[0] || null, setCheckPhoto)} /></div></div>}
+              {method === "CHECK" && <p className="text-xs text-ink-muted">El cheque quedará pendiente de acreditación y no se marcará como cobrado hasta confirmarlo.</p>}
+            </div>
             <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button><Button onClick={submit} disabled={saving}>{saving ? "Guardando..." : "Registrar pago"}</Button></div>
           </div>
         </DialogContent>

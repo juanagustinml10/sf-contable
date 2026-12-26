@@ -9,11 +9,11 @@ export default function NotificacionesPage() {
         "Recordatorios de cuotas próximas a vencer.",
         "Avisos de cuotas vencidas.",
         "Notificaciones de vencimientos de la agencia.",
-        "Integración con WhatsApp (etapa posterior).",
+        "Avisos por WhatsApp.",
         "Plantillas de mensajes configurables.",
         "Historial de envíos y estado de entrega.",
       ]}
-      notes="La integración con WhatsApp se planificará más adelante. No se enviarán mensajes reales en esta etapa."
+      notes="Estará disponible próximamente."
     />
   );
 }

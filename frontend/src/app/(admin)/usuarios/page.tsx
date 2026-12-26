@@ -170,7 +170,7 @@ export default function UsuariosPage() {
       <Card>
         <CardHeader>
           <CardTitle>Usuarios del sistema</CardTitle>
-          <CardDescription className="mt-1">Los permisos se validan en el backend según el rol asignado.</CardDescription>
+          <CardDescription className="mt-1">Cada persona accede solo a lo permitido por su función.</CardDescription>
         </CardHeader>
         <CardContent>
           {loading ? (

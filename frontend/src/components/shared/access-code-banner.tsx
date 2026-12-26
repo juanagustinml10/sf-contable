@@ -31,7 +31,7 @@ export function AccessCodeBanner({ clientName, code, onDismiss }: AccessCodeBann
             Código privado de {clientName}
           </p>
           <p className="mt-1 text-xs leading-5 text-green-800">
-            Copialo y entregalo al cliente ahora. Este código se muestra una sola vez y no queda guardado en texto plano.
+            Copialo y entregalo al cliente. Por seguridad, este código se muestra una sola vez.
           </p>
           <p className="mt-3 select-all break-all font-mono text-xl font-semibold tracking-[0.14em] text-green-950 sm:text-2xl">
             {code}

@@ -11,9 +11,9 @@ export default function AsistenteIAPage() {
         "Detección de alertas relevantes (mora, vencimientos, caja baja).",
         "Accesos guiados a acciones frecuentes.",
         "Respuestas con contexto de datos reales del sistema.",
-        "Permisos y auditoría de uso (etapa posterior).",
+        "Respuestas según los accesos de cada usuario.",
       ]}
-      notes="No se implementará lógica de IA en esta etapa. Se deja la ruta y el espacio de interfaz previstos."
+      notes="Estará disponible próximamente."
     />
   );
 }

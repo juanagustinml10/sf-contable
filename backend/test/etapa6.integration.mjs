@@ -199,12 +199,13 @@ test('9. arqueo de caja registra diferencia sin modificar saldo', async () => {
 });
 
 test('10. reversión financiera auditable', async () => {
-  const mv = await req('/finance/movements', { method:'POST', cookie:adminCookie, csrf:adminCsrf, body:{ direction:'INCOME', accountId:arsCash.id, amount:'77.00', currency:'ARS', occurredAt:new Date().toISOString(), concept:'revertirme', idempotencyKey:`revsrc-${Date.now()}` } });
-  assert.equal(mv.status, 201);
-  const before = (await req('/finance/accounts', { cookie:adminCookie })).data.items.find(a=>a.id===arsCash.id).currentBalance;
+  // The prior test closed arsCash; exercise reversal on the bank's open period.
+  const mv = await req('/finance/movements', { method:'POST', cookie:adminCookie, csrf:adminCsrf, body:{ direction:'INCOME', accountId:arsBank.id, amount:'77.00', currency:'ARS', occurredAt:new Date(Date.now() - 1000).toISOString(), concept:'revertirme', idempotencyKey:`revsrc-${Date.now()}` } });
+  assert.equal(mv.status, 201, JSON.stringify(mv.data));
+  const before = (await req('/finance/accounts', { cookie:adminCookie })).data.items.find(a=>a.id===arsBank.id).currentBalance;
   const rev = await req(`/finance/movements/${mv.data.id}/void`, { method:'POST', cookie:adminCookie, csrf:adminCsrf, body:{ reason:'Prueba de reversión' } });
   assert.equal(rev.status, 201, JSON.stringify(rev.data));
-  const after = (await req('/finance/accounts', { cookie:adminCookie })).data.items.find(a=>a.id===arsCash.id).currentBalance;
+  const after = (await req('/finance/accounts', { cookie:adminCookie })).data.items.find(a=>a.id===arsBank.id).currentBalance;
   assert.equal(money(after), money(before - 77));
   const original = await prisma.financialMovement.findUnique({ where: { id: mv.data.id } });
   assert.equal(original.status, 'CONFIRMED'); // El original es inalterable: la reversión está vinculada.
@@ -230,7 +231,9 @@ test('12. preservación de ventas y pagos de la Etapa 5 (no se rompen)', async (
 });
 
 const write = (path, body, cookie = adminCookie, csrf = adminCsrf) => req(path, { method: 'POST', body, cookie, csrf });
-const now = () => new Date().toISOString();
+// A past instant avoids millisecond clock jitter between the two Windows processes.
+// Do not relax the production rule that rejects future financial postings.
+const now = () => new Date(Date.now() - 1000).toISOString();
 const balanceOf = async id => (await req('/finance/accounts', { cookie: adminCookie })).data.items.find(a => a.id === id).currentBalance;
 const manual = (accountId, amount, direction = 'INCOME', extra = {}) => ({ accountId, amount, direction, currency: 'ARS', occurredAt: now(), concept: 'Prueba de integridad', idempotencyKey: `integrity-${crypto.randomUUID()}`, ...extra });
 

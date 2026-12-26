@@ -13,7 +13,7 @@ export default function PrediccionFlujoCajaPage() {
         "Indicadores de riesgo de liquidez.",
         "Visualizaciones y comparativo proyectado vs. real.",
       ]}
-      notes="La vista previa del dashboard es solo ilustrativa. El motor de predicción se implementará cuando existan datos reales y reglas de cálculo definidas."
+      notes="Estará disponible próximamente."
     />
   );
 }

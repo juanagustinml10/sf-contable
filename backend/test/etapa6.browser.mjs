@@ -39,7 +39,7 @@ test.before(async () => {
   await page.goto('http://localhost:3003/acceso');
   await page.getByLabel('Correo electrónico').fill(process.env.TEST_ADMIN_EMAIL);
   await page.getByLabel('Contraseña', { exact: true }).fill(process.env.TEST_ADMIN_PASSWORD);
-  await page.getByRole('button', { name: 'Ingresar al panel', exact: true }).click();
+  await page.getByRole('button', { name: 'Iniciar sesión', exact: true }).click();
   await page.waitForURL('**/dashboard');
 }, { timeout: 180000 });
 
@@ -48,8 +48,9 @@ async function navigate(route, title) {
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   await expect(page.getByText('Cargando información financiera…')).toHaveCount(0);
 }
-async function fill(label, value) { await page.getByRole('dialog').getByLabel(label, { exact: true }).fill(value); }
-async function select(label, value) { await page.getByRole('dialog').getByLabel(label, { exact: true }).selectOption(value); }
+async function reveal(field) { if (!await field.isVisible()) await field.evaluate(el => { let ancestor = el.parentElement; while (ancestor) { if (ancestor.tagName === 'DETAILS') ancestor.open = true; ancestor = ancestor.parentElement; } }); }
+async function fill(label, value) { const field = page.getByRole('dialog').getByLabel(label, { exact: true }); await reveal(field); await field.fill(value); }
+async function select(label, value) { const field = page.getByRole('dialog').getByLabel(label, { exact: true }); await reveal(field); await field.selectOption(value); }
 async function confirm() {
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Confirmar', exact: true }).click();
@@ -69,14 +70,16 @@ test('Navegador móvil: crear cuentas ARS, banco y cartera con saldos visibles',
 }, { timeout: 90000 });
 
 test('Navegador móvil: ingreso, egreso, búsqueda e historial', async () => {
-  await navigate('ingresos-egresos', 'Ingresos y egresos');
+  await navigate('ingresos-egresos', 'Ingresos y gastos');
   for (const [direction, amount, concept] of [['INCOME', '50.25', `Ingreso móvil ${suffix}`], ['EXPENSE', '10.10', `Egreso móvil ${suffix}`]]) {
-    await page.getByRole('button', { name: 'Nuevo movimiento', exact: true }).click();
-    await select('Tipo', direction); await fill('Concepto', concept);
+    await page.getByRole('button', { name: direction === 'INCOME' ? 'Registrar ingreso' : 'Registrar gasto', exact: true }).click();
+    await fill('Concepto', concept);
     await page.getByRole('dialog').getByLabel('Cuenta financiera', { exact: true }).selectOption({ label: `${cash} (ARS)` });
     await fill('Importe', amount); await confirm();
     await expect(page.getByText(concept, { exact: true })).toBeVisible();
   }
+  await reveal(page.getByLabel('Buscar', { exact: true }));
+  await expect(page.getByLabel('Buscar', { exact: true })).toBeVisible();
   await page.getByLabel('Buscar', { exact: true }).fill(`Ingreso móvil ${suffix}`);
   await expect(page.getByText(`Egreso móvil ${suffix}`, { exact: true })).toHaveCount(0);
 }, { timeout: 90000 });
@@ -87,7 +90,7 @@ test('Navegador móvil: transferencia, deuda y pago parcial', async () => {
   await page.getByRole('dialog').getByLabel('Cuenta de origen').selectOption({ label: `${cash} (ARS)` });
   await page.getByRole('dialog').getByLabel('Cuenta de destino').selectOption({ label: `${bank} (ARS)` });
   await fill('Importe', '20'); await confirm();
-  await navigate('cuentas-por-pagar', 'Cuentas por pagar');
+  await navigate('cuentas-por-pagar', 'Deudas de la agencia');
   await page.getByRole('button', { name: 'Nueva deuda', exact: true }).click();
   await fill('Acreedor / proveedor / persona', `Proveedor móvil ${suffix}`); await fill('Concepto', `Deuda móvil ${suffix}`); await fill('Importe total', '30'); await confirm();
   const debt = page.locator('div.rounded-xl').filter({ has: page.getByRole('heading', { name: `Proveedor móvil ${suffix}`, exact: true }) }).last();
@@ -114,16 +117,19 @@ test('Navegador móvil: cheque recibido, depósito y acreditación', async () =>
 test('Navegador móvil: apertura y cierre de caja con diferencia no ajustada', async () => {
   await navigate('caja-bancos', 'Caja y bancos');
   await card(cash).getByRole('button', { name: 'Abrir arqueo', exact: true }).click(); await confirm();
-  const audit = page.locator('div.rounded-xl').filter({ hasText: `${cash} (ARS)` }).filter({ has: page.getByRole('button', { name: 'Confirmar cierre', exact: true }) }).last();
+  await navigate('arqueos', 'Arqueos');
+  const audit = page.locator('div.rounded-2xl').filter({ hasText: `${cash} (ARS)` }).filter({ has: page.getByRole('button', { name: 'Confirmar cierre', exact: true }) }).last();
   await audit.getByRole('button', { name: 'Confirmar cierre', exact: true }).click(); await fill('Dinero contado', '319.15'); await fill('Observaciones (opcional)', 'Faltante físico controlado'); await confirm();
+  await page.locator('div.rounded-2xl').filter({ has: page.getByText(`${cash} (ARS)`, { exact: true }) }).last().getByText('Información adicional', { exact: true }).click();
   await expect(page.getByText('Faltante físico controlado', { exact: true })).toBeVisible();
+  await navigate('caja-bancos', 'Caja y bancos');
   await expect(card(cash).getByText(/320,15/).first()).toBeVisible();
 }, { timeout: 90000 });
 
 test('Escritorio y móvil 360px: módulos sin errores JS ni desbordes', async () => {
   for (const width of [360, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const [route, title] of [['caja-bancos', 'Caja y bancos'], ['ingresos-egresos', 'Ingresos y egresos'], ['cuentas-por-pagar', 'Cuentas por pagar'], ['cheques', 'Cheques']]) {
+    for (const [route, title] of [['caja-bancos', 'Caja y bancos'], ['ingresos-egresos', 'Ingresos y gastos'], ['cuentas-por-pagar', 'Deudas de la agencia'], ['cheques', 'Cheques']]) {
       await navigate(route, title);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${route}: sin desborde en ${width}px`);
     }

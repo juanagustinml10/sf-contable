@@ -129,6 +129,10 @@ export class FinanceController {
     return this.finance.createCashAudit(dto, admin.id, req.ip, req.header('user-agent'));
   }
 
+  @Get('cash-flow')
+  @RequirePermissions('finance.movements.read')
+  cashFlow(@Query() query: ListMovementsQueryDto) { return this.finance.cashFlow(query); }
+
   @Get('summary')
   @RequirePermissions('finance.accounts.read', 'finance.movements.read', 'finance.payables.read', 'finance.checks.read')
   summary(@Query() query: ListMovementsQueryDto) { return this.finance.summary(query); }

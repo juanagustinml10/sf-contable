@@ -1,393 +1,68 @@
-import Link from "next/link";
-import {
-  Wallet,
-  TrendingUp,
-  HandCoins,
-  AlertTriangle,
-  ArrowUpRight,
-  ArrowDownRight,
-  CalendarClock,
-  Building2,
-  Bike,
-  Plus,
-  UserPlus,
-  ReceiptText,
-  Landmark,
-  ChevronDown,
-  Info,
-} from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { StatCard } from "@/components/dashboard/stat-card";
-import { IncomeExpenseChart } from "@/components/dashboard/income-expense-chart";
-import { ForecastChart } from "@/components/dashboard/forecast-chart";
-import { formatARS, formatUSD, formatDate } from "@/lib/utils";
-import {
-  DEMO_STATS,
-  DEMO_CASH_FLOW,
-  DEMO_BALANCES,
-  DEMO_UPCOMING_INSTALLMENTS,
-  DEMO_DEADLINES,
-  DEMO_RECENT_MOVEMENTS,
-  DEMO_MOTORCYCLE_SUMMARY,
-  DEMO_FORECAST,
-} from "@/lib/demo-data";
+"use client";
 
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Plus, RefreshCw } from 'lucide-react';
+import { useAdminAuth } from '@/components/auth/auth-provider';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { StatusMessage } from '@/components/shared/status-message';
+import { IncomeExpenseChart } from '@/components/dashboard/income-expense-chart';
+import { loadOverview, displayTotal, accountAmount, type Overview } from '@/lib/operational-overview';
+import { periodDates, periodOptions } from '@/lib/dashboard-period';
+import { formatMoney as formatValue, formatDate } from '@/lib/utils';
+import { currencyLabel, displayLabel } from '@/lib/display-labels';
+
+const missing = 'Información no disponible';
+const formatMoney = (value: number, currency: string) => formatValue(value, currency, 2);
+function Block({ title, href, children }: { title: string; href?: string; children: React.ReactNode }) {
+  return <section className="min-w-0 rounded-2xl border border-surface-border/60 bg-white p-4 sm:p-5"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">{title}</h2>{href && <Link href={href} className="inline-flex min-h-10 items-center text-xs font-medium text-brand">Ver detalle →</Link>}</div>{children}</section>;
+}
 export default function DashboardPage() {
-  return (
-    <div className="space-y-6">
-      {/* Encabezado */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">SF MOTOS</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-            Intelligence
-            <span className="text-ink-muted"> · Gestión empresarial</span>
-          </h1>
-          <p className="mt-2 text-sm text-ink-muted">
-            Resumen general de la agencia.{" "}
-            <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-amber-700">
-              <Info className="h-3.5 w-3.5" />
-              Datos de demostración
-            </span>
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <label className="text-sm text-ink-muted sr-only" htmlFor="periodo">Período</label>
-          <div className="relative">
-            <select
-              id="periodo"
-              defaultValue="mes-actual"
-              className="h-10 appearance-none rounded-lg border border-surface-border bg-white pl-3 pr-9 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand/20"
-            >
-              <option value="hoy">Hoy</option>
-              <option value="semana">Esta semana</option>
-              <option value="mes-actual">Diciembre 2026</option>
-              <option value="mes-anterior">Noviembre 2026</option>
-              <option value="anio">Año 2026</option>
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
-          </div>
-        </div>
-      </div>
-
-      {/* KPIs */}
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label={DEMO_STATS.monthlyIncome.label}
-          value={formatARS(DEMO_STATS.monthlyIncome.value)}
-          change={DEMO_STATS.monthlyIncome.change}
-          detail={DEMO_STATS.monthlyIncome.note}
-          trend={DEMO_STATS.monthlyIncome.trend}
-          icon={<Wallet className="h-5 w-5" />}
-        />
-        <StatCard
-          label={DEMO_STATS.netProfit.label}
-          value={formatARS(DEMO_STATS.netProfit.value)}
-          change={DEMO_STATS.netProfit.change}
-          detail={DEMO_STATS.netProfit.note}
-          trend={DEMO_STATS.netProfit.trend}
-          icon={<TrendingUp className="h-5 w-5" />}
-        />
-        <StatCard
-          label={DEMO_STATS.pendingCollection.label}
-          value={formatARS(DEMO_STATS.pendingCollection.value)}
-          change={DEMO_STATS.pendingCollection.change}
-          detail={DEMO_STATS.pendingCollection.note}
-          trend={DEMO_STATS.pendingCollection.trend}
-          icon={<HandCoins className="h-5 w-5" />}
-        />
-        <StatCard
-          label={DEMO_STATS.overdueInstallments.label}
-          value={formatARS(DEMO_STATS.overdueInstallments.value)}
-          change={DEMO_STATS.overdueInstallments.change}
-          detail={DEMO_STATS.overdueInstallments.note}
-          trend={DEMO_STATS.overdueInstallments.trend}
-          icon={<AlertTriangle className="h-5 w-5" />}
-          accent="danger"
-        />
-      </section>
-
-      {/* Acciones rápidas */}
-      <section>
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-ink">Acciones rápidas</h2>
-          <span className="text-xs text-ink-subtle">Accesos frecuentes</span>
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-          <QuickAction href="/clientes" icon={<UserPlus className="h-4 w-4" />} label="Registrar cliente" />
-          <QuickAction href="/ventas" icon={<ReceiptText className="h-4 w-4" />} label="Registrar venta" />
-          <QuickAction href="/ingresos-egresos" icon={<ArrowUpRight className="h-4 w-4" />} label="Registrar ingreso" />
-          <QuickAction href="/ingresos-egresos" icon={<ArrowDownRight className="h-4 w-4" />} label="Registrar gasto" />
-          <QuickAction href="/cuotas-cobranzas" icon={<HandCoins className="h-4 w-4" />} label="Registrar cobro" />
-        </div>
-      </section>
-
-      {/* Gráfico + Caja */}
-      <section className="grid gap-6 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-            <div>
-              <CardTitle>Ingresos y egresos</CardTitle>
-              <CardDescription className="mt-1">Comparativo de los últimos 6 meses (demostración).</CardDescription>
-            </div>
-            <div className="hidden items-center gap-4 text-xs text-ink-muted sm:flex">
-              <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm bg-gray-800" />Ingresos</span>
-              <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm bg-gray-300" />Egresos</span>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <IncomeExpenseChart data={DEMO_CASH_FLOW} />
-            <div className="mt-4 flex items-center gap-4 text-xs text-ink-muted sm:hidden">
-              <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm bg-gray-800" />Ingresos</span>
-              <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm bg-gray-300" />Egresos</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Landmark className="h-4 w-4 text-ink-muted" />
-              Disponibilidad
-            </CardTitle>
-            <CardDescription className="mt-1">Caja y bancos (demostración).</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {DEMO_BALANCES.map((account) => (
-              <div key={account.name} className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm text-ink">{account.name}</p>
-                  <p className="text-xs text-ink-subtle">{account.currency}</p>
-                </div>
-                <p className="shrink-0 text-sm font-semibold text-ink">
-                  {account.currency === "USD" ? formatUSD(account.amount) : formatARS(account.amount)}
-                </p>
-              </div>
-            ))}
-            <div className="border-t border-surface-border pt-4">
-              <div className="flex items-center justify-between text-sm">
-                <span className="font-medium text-ink">Total estimado (ARS)</span>
-                <span className="font-semibold text-ink">{formatARS(14420000)}</span>
-              </div>
-              <p className="mt-1 text-xs text-ink-subtle">Conversión USD/ARS pendiente de configuración.</p>
-            </div>
-          </CardContent>
-        </Card>
-      </section>
-
-      {/* Cuotas + Vencimientos */}
-      <section className="grid gap-6 xl:grid-cols-2">
-        <Card>
-          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <CalendarClock className="h-4 w-4 text-ink-muted" />
-                Próximas cuotas por cobrar
-              </CardTitle>
-              <CardDescription className="mt-1">Seguimiento de cobranzas (demostración).</CardDescription>
-            </div>
-            <Link href="/cuotas-cobranzas" className="text-sm font-medium text-brand hover:text-brand-dark shrink-0">
-              Ver módulo
-            </Link>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {DEMO_UPCOMING_INSTALLMENTS.map((item) => (
-                <div key={item.id} className="flex items-start justify-between gap-3 rounded-lg border border-surface-border p-3 sm:items-center">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-ink">{item.client}</p>
-                    <p className="truncate text-xs text-ink-muted">{item.motorcycle} · Vence {formatDate(item.dueDate)}</p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="text-sm font-semibold text-ink">{formatARS(item.amount)}</p>
-                    <InstallmentBadge status={item.status} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-ink-muted" />
-                Próximos vencimientos de la agencia
-              </CardTitle>
-              <CardDescription className="mt-1">Compromisos y pagos previstos (demostración).</CardDescription>
-            </div>
-            <Link href="/cuentas-por-pagar" className="text-sm font-medium text-brand hover:text-brand-dark shrink-0">
-              Ver módulo
-            </Link>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {DEMO_DEADLINES.map((item) => (
-                <div key={item.id} className="flex items-start justify-between gap-3 rounded-lg border border-surface-border p-3 sm:items-center">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-ink">{item.description}</p>
-                    <p className="text-xs text-ink-muted">Vence {formatDate(item.dueDate)}</p>
-                  </div>
-                  <p className="shrink-0 text-sm font-semibold text-ink">{formatARS(item.amount)}</p>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </section>
-
-      {/* Movimientos + Motos */}
-      <section className="grid gap-6 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-            <div>
-              <CardTitle>Últimos movimientos financieros</CardTitle>
-              <CardDescription className="mt-1">Ingresos y egresos recientes (demostración).</CardDescription>
-            </div>
-            <Link href="/ingresos-egresos" className="text-sm font-medium text-brand hover:text-brand-dark shrink-0">
-              Ver todos
-            </Link>
-          </CardHeader>
-          <CardContent>
-            {/* Mobile: cards */}
-            <div className="space-y-3 md:hidden">
-              {DEMO_RECENT_MOVEMENTS.map((mov) => (
-                <div key={mov.id} className="flex items-start justify-between gap-3 rounded-lg border border-surface-border p-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-ink leading-snug">{mov.description}</p>
-                    <p className="mt-1 text-xs text-ink-muted">{formatDate(mov.date)} · {mov.account}</p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className={`text-sm font-semibold ${mov.type === "income" ? "text-green-700" : "text-ink"}`}>
-                      {mov.type === "income" ? "+" : "-"}{formatARS(mov.amount)}
-                    </p>
-                    <p className="text-xs text-ink-subtle">{mov.category}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Desktop: table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full min-w-[640px] text-sm">
-                <thead>
-                  <tr className="border-b border-surface-border text-left text-xs uppercase tracking-wide text-ink-subtle">
-                    <th className="pb-3 pr-4 font-medium">Fecha</th>
-                    <th className="pb-3 pr-4 font-medium">Detalle</th>
-                    <th className="pb-3 pr-4 font-medium">Cuenta</th>
-                    <th className="pb-3 pr-4 font-medium text-right">Importe</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {DEMO_RECENT_MOVEMENTS.map((mov) => (
-                    <tr key={mov.id} className="border-b border-surface-border last:border-0">
-                      <td className="py-3 pr-4 text-ink-muted whitespace-nowrap">{formatDate(mov.date)}</td>
-                      <td className="py-3 pr-4">
-                        <p className="font-medium text-ink">{mov.description}</p>
-                        <p className="text-xs text-ink-subtle">{mov.category}</p>
-                      </td>
-                      <td className="py-3 pr-4 text-ink-muted whitespace-nowrap">{mov.account}</td>
-                      <td className={`py-3 text-right font-semibold whitespace-nowrap ${mov.type === "income" ? "text-green-700" : "text-ink"}`}>
-                        {mov.type === "income" ? "+" : "-"}{formatARS(mov.amount)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Bike className="h-4 w-4 text-ink-muted" />
-              Motos
-            </CardTitle>
-            <CardDescription className="mt-1">Estado general del inventario (demostración).</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-lg bg-surface-alt p-4">
-                <p className="text-xs text-ink-muted">Disponibles</p>
-                <p className="mt-1 text-2xl font-semibold text-ink">{DEMO_MOTORCYCLE_SUMMARY.available}</p>
-              </div>
-              <div className="rounded-lg bg-surface-alt p-4">
-                <p className="text-xs text-ink-muted">Vendidas (mes)</p>
-                <p className="mt-1 text-2xl font-semibold text-ink">{DEMO_MOTORCYCLE_SUMMARY.soldThisMonth}</p>
-              </div>
-            </div>
-            <div className="space-y-3 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-ink-muted">Reservadas</span>
-                <span className="font-medium text-ink">{DEMO_MOTORCYCLE_SUMMARY.reserved}</span>
-              </div>
-              <div className="flex items-center justify-between gap-4">
-                <span className="text-ink-muted">Capital en inventario</span>
-                <span className="font-medium text-ink">{formatARS(DEMO_MOTORCYCLE_SUMMARY.totalInventoryValue)}</span>
-              </div>
-            </div>
-            <div className="rounded-lg border border-surface-border px-3 py-3 text-xs leading-5 text-ink-muted">
-              El capital invertido en motos se calcula con el precio de compra cargado. Se distingue de la ganancia y del capital disponible.
-            </div>
-            <Link href="/motos" className="inline-flex items-center gap-2 text-sm font-medium text-brand hover:text-brand-dark">
-              Ir al catálogo interno
-              <ArrowUpRight className="h-4 w-4" />
-            </Link>
-          </CardContent>
-        </Card>
-      </section>
-
-      {/* Predicción */}
-      <section>
-        <Card>
-          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:space-y-0">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-ink-muted" />
-                Predicción de flujo de caja
-              </CardTitle>
-              <CardDescription className="mt-1">
-                Vista preliminar basada en cobranzas, compromisos y tendencia (demostración). La proyección real se calculará en etapas posteriores.
-              </CardDescription>
-            </div>
-            <Link href="/prediccion-flujo-caja" className="text-sm font-medium text-brand hover:text-brand-dark shrink-0">
-              Abrir módulo
-            </Link>
-          </CardHeader>
-          <CardContent>
-            <div className="mb-4 flex flex-wrap items-center gap-4 text-xs text-ink-muted">
-              <span className="inline-flex items-center gap-2"><span className="h-2 w-4 rounded-sm bg-gray-900" />Proyectado</span>
-              <span className="inline-flex items-center gap-2"><span className="h-2 w-4 rounded-sm bg-brand" />Esperado</span>
-            </div>
-            <ForecastChart data={DEMO_FORECAST} />
-          </CardContent>
-        </Card>
-      </section>
+  const { can, user } = useAdminAuth();
+  const [data, setData] = useState<Overview | null>(null), [loading, setLoading] = useState(true);
+  const [currency, setCurrency] = useState('ARS'), [period, setPeriod] = useState('month');
+  const [custom, setCustom] = useState(() => periodDates('month'));
+  const [range, setRange] = useState(() => periodDates('month')), [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let active = true; setLoading(true); setData(null);
+    loadOverview(can, new URLSearchParams({ dateFrom: range.from, dateTo: range.to }).toString()).then(result => { if (active) { setData(result); setLoading(false); } });
+    return () => { active = false; };
+  }, [can, range, refresh]);
+  const actions = [
+    { title: 'Nueva venta', href: '/ventas?accion=nueva', permissions: ['sales.read', 'sales.write', 'finance.movements.write', 'finance.accounts.read'] },
+    { title: 'Cobrar cuota', href: '/cuotas-cobranzas?estado=PENDING', permissions: ['finance.read', 'sales.write', 'finance.movements.write', 'finance.accounts.read'] },
+    { title: 'Ingresar moto', href: '/motos?accion=nueva', permissions: ['motorcycles.read', 'motorcycles.write'] },
+    { title: 'Registrar gasto', href: '/ingresos-egresos?accion=gasto', permissions: ['finance.movements.read', 'finance.movements.write'] },
+    { title: 'Nuevo cliente', href: '/clientes?accion=nuevo', permissions: ['clients.read', 'clients.write'] },
+  ].filter(a => a.permissions.every(can));
+  const outstanding = data?.sales?.filter(s => s.currency === currency && s.balance > 0) || [];
+  const overdue = data?.installments?.filter(i => i.currency === currency && i.isOverdue && i.balance > 0 && i.status !== 'CANCELED') || [];
+  const upcoming = data?.installments?.filter(i => i.currency === currency && i.balance > 0 && !i.isOverdue && i.status !== 'CANCELED').slice(0, 4) || [];
+  const debts = data?.debts?.filter(p => p.currency === currency && p.balance > 0 && !['PAID', 'CANCELED'].includes(p.status)).sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999')) || [];
+  const flow = data?.cashFlow, income = flow?.period.income[currency], previous = flow?.previous.income[currency];
+  const comparison = previous > 0 ? `${((income - previous) / previous * 100).toLocaleString('es-AR', { maximumFractionDigits: 1, signDisplay: 'always' })}% respecto al período anterior` : 'Sin base de comparación válida';
+  const incomeLabel = ({ today: 'Ingresos de hoy', week: 'Ingresos de la semana', month: 'Ingresos del mes', previous: 'Ingresos del mes anterior', year: 'Ingresos del año', custom: 'Ingresos del período' } as Record<string, string>)[period];
+  const metrics = [
+    { label: incomeLabel, value: flow ? formatMoney(income, currency) : missing, note: flow ? comparison : 'Solo información autorizada' },
+    { label: 'Ganancia neta', value: 'No disponible', note: 'Todavía no hay un cálculo neto completo. No equivale a lo cobrado.' },
+    { label: 'Pendiente de cobro', value: data?.sales ? formatMoney(displayTotal(outstanding, currency, 'balance'), currency) : missing, note: data?.sales ? `${new Set(outstanding.map(s => s.clientId || s.client.id)).size} clientes con deuda · saldo actual` : 'Solo información autorizada' },
+    { label: 'Cuotas vencidas', value: data?.installments ? formatMoney(displayTotal(overdue, currency, 'balance'), currency) : missing, note: data?.installments ? `${overdue.length} cuotas · saldo actual pendiente` : 'Solo información autorizada' },
+  ];
+  const accounts = data?.accounts, stats = data?.motorcycles?.stats;
+  const points = flow?.months.map((m: any) => ({ month: new Date(`${m.month}-01T12:00:00Z`).toLocaleDateString('es-AR', { month: 'short', year: '2-digit', timeZone: 'UTC' }), ingresos: m.income[currency], egresos: m.expense[currency] })) || [];
+  return <div className="space-y-6">
+    <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="mb-1 text-sm text-ink-muted">Hola{user?.name ? `, ${user.name.split(' ')[0]}` : ''}</p><h1>Tu agencia, al día.</h1><p className="mt-2 text-xs text-ink-muted">Flujo del {formatDate(range.from)} al {formatDate(range.to)} · Cartera e inventario: situación actual</p></div><Button variant="outline" aria-label="Actualizar resumen" disabled={loading} onClick={() => setRefresh(r => r + 1)}><RefreshCw className="h-4 w-4" />Actualizar</Button></div>
+    <div className="grid min-w-0 gap-3 rounded-2xl bg-surface-alt p-4 sm:grid-cols-2"><label className="min-w-0 space-y-1 text-sm">Período<select aria-label="Período" className="h-11 w-full min-w-0 rounded-xl border bg-white px-3" value={period} onChange={e => { setPeriod(e.target.value); if (e.target.value !== 'custom') setRange(periodDates(e.target.value)); }} >{periodOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="min-w-0 space-y-1 text-sm">Moneda del resumen<select aria-label="Moneda del resumen" value={currency} onChange={e => setCurrency(e.target.value)} className="h-11 w-full rounded-xl border bg-white px-3"><option value="ARS">Pesos (ARS)</option><option value="USD">Dólares (USD)</option></select></label>{period === 'custom' && <form className="grid gap-3 sm:col-span-2 sm:grid-cols-3 sm:items-end" onSubmit={e => { e.preventDefault(); setRange({ ...custom }); }}><label className="min-w-0 text-sm">Desde<Input aria-label="Desde" type="date" required value={custom.from} onChange={e => setCustom(c => ({ ...c, from: e.target.value }))} /></label><label className="min-w-0 text-sm">Hasta<Input aria-label="Hasta" type="date" min={custom.from} required value={custom.to} onChange={e => setCustom(c => ({ ...c, to: e.target.value }))} /></label><Button>Aplicar período</Button></form>}</div>
+    {data?.warnings.length ? <StatusMessage type="error" message={data.warnings[0]} /> : null}
+    <section aria-label="Resumen del mes" className="grid grid-cols-2 gap-3 xl:grid-cols-4">{metrics.map(m => <div key={m.label} className="min-w-0 rounded-2xl bg-surface-alt p-4 sm:p-5"><p className="text-sm text-ink-muted">{m.label}</p><p className={`metric-value mt-3 break-words font-semibold ${m.label === 'Ganancia neta' ? 'text-lg' : 'text-xl sm:text-2xl'}`}>{loading ? '…' : m.value}</p><p className="mt-2 text-xs leading-5 text-ink-muted">{m.note}</p></div>)}</section>
+    <section aria-label="Acciones frecuentes"><h2 className="mb-3 text-base font-semibold">¿Qué querés hacer?</h2><div className="grid grid-cols-2 gap-2 xl:grid-cols-5">{actions.map(a => <Link key={a.title} href={a.href} className="flex min-h-14 items-center justify-between gap-2 rounded-xl bg-surface-alt px-3 py-3 text-sm font-medium hover:bg-gray-100"><span>{a.title}</span><Plus className="h-4 w-4 shrink-0" /></Link>)}</div></section>
+    <div className="grid min-w-0 gap-5 xl:grid-cols-[1.5fr_1fr]">
+      <Block title="Ingresos y egresos" href={can('finance.read') ? '/reportes' : undefined}><p className="mb-3 text-xs leading-5 text-ink-muted">Últimos seis meses hasta el cierre seleccionado · {currencyLabel(currency)} · Cobros y pagos comerciales reales, netos de reversiones. Sin aperturas, transferencias internas ni capital de cambio.</p><div className="mb-3 flex gap-4 text-xs"><span>■ Ingresos</span><span className="text-gray-500">■ Egresos</span></div>{flow ? <IncomeExpenseChart data={points} currency={currency} /> : <p className="py-12 text-sm text-ink-muted">{loading ? 'Cargando gráfico…' : missing}</p>}<p className="mt-2 text-xs text-ink-muted">El último mes puede estar incompleto. Comisiones de cambio informadas por separado, sin sumarlas a ventas.</p></Block>
+      <Block title="Dinero disponible" href={can('finance.accounts.read') ? '/caja-bancos' : undefined}>{accounts ? !accounts.items.length ? <p className="text-sm text-ink-muted">Cuentas financieras todavía no configuradas.</p> : <><p className="metric-value break-words text-2xl font-semibold">{accountAmount(accounts, currency)}</p><p className="mt-1 text-xs text-ink-muted">Efectivo y bancos · saldo actual</p><div className="mt-4 grid grid-cols-2 gap-3">{['ARS', 'USD'].map(c => <div key={c} className="min-w-0 rounded-xl bg-surface-alt p-3 text-xs"><p>{currencyLabel(c)}</p><p className="mt-2 break-words">Efectivo <strong>{accountAmount(accounts, c, 'cash')}</strong></p><p className="mt-2 break-words">Bancos <strong>{accountAmount(accounts, c, 'bank')}</strong></p></div>)}</div><div className="mt-4 divide-y divide-gray-100">{accounts.items.map((a: any) => <div key={a.id} className="flex flex-wrap justify-between gap-2 py-2 text-xs"><span className="min-w-0 break-words">{a.name} · {displayLabel(a.type)}{!a.isActive && ' · Inactiva'}</span><strong>{formatMoney(a.currentBalance, a.currency)}</strong></div>)}</div><p className="mt-3 text-xs text-ink-muted">Los cheques en cartera no son dinero disponible.</p></> : <p className="text-sm text-ink-muted">{loading ? 'Actualizando…' : missing}</p>}</Block>
     </div>
-  );
-}
-
-function QuickAction({ href, icon, label }: { href: string; icon: React.ReactNode; label: string }) {
-  return (
-    <Link
-      href={href}
-      className="flex items-center gap-3 rounded-xl border border-surface-border bg-white px-4 py-3 text-sm font-medium text-ink shadow-card transition-colors hover:border-gray-300 hover:bg-gray-50"
-    >
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-ink">
-        {icon}
-      </span>
-      <span className="leading-tight">{label}</span>
-    </Link>
-  );
-}
-
-function InstallmentBadge({ status }: { status: "pending" | "overdue" | "due_soon" }) {
-  if (status === "overdue") return <Badge variant="danger">Vencida</Badge>;
-  if (status === "due_soon") return <Badge variant="warning">Próxima</Badge>;
-  return <Badge variant="outline">Pendiente</Badge>;
+    <div className="grid gap-5 lg:grid-cols-2"><Block title="Próximas cuotas por cobrar" href={can('finance.read') ? '/cuotas-cobranzas' : undefined}>{data?.installments ? upcoming.length ? upcoming.map(i => <Link key={i.id} href={`/cuotas-cobranzas?cliente=${encodeURIComponent(i.sale.client.documentNumber)}`} className="flex flex-wrap justify-between gap-2 border-b border-gray-100 py-3 text-sm"><span>{i.sale.client.firstName} {i.sale.client.lastName}<span className="mt-1 block text-xs text-ink-muted">Cuota {i.number} · {formatDate(i.dueDate)}</span></span><strong>{formatMoney(i.balance, i.currency)}</strong></Link>) : <p className="text-sm text-ink-muted">Sin próximas cuotas en {currency}.</p> : <p className="text-sm text-ink-muted">{missing}</p>}</Block><Block title="Próximos pagos de la agencia" href={can('finance.payables.read') ? '/cuentas-por-pagar' : undefined}>{data?.debts ? <><p className="mb-2 text-sm">Obligaciones pendientes: <strong>{formatMoney(displayTotal(debts, currency, 'balance'), currency)}</strong></p>{debts.slice(0, 4).map(p => <div key={p.id} className="flex flex-wrap justify-between gap-2 border-b border-gray-100 py-3 text-sm"><span>{p.creditorName}<span className="mt-1 block text-xs text-ink-muted">{p.dueDate ? formatDate(p.dueDate) : 'Sin vencimiento'}</span></span><strong>{formatMoney(p.balance, p.currency)}</strong></div>)}{!debts.length && <p className="text-sm text-ink-muted">Sin obligaciones pendientes en {currency}.</p>}</> : <p className="text-sm text-ink-muted">{missing}</p>}</Block></div>
+    <div className="grid gap-5 lg:grid-cols-2"><Block title="Últimos cinco movimientos financieros" href={can('finance.movements.read') ? '/ingresos-egresos' : undefined}>{data?.movements ? data.movements.length ? data.movements.map(m => <div key={m.id} className="flex flex-wrap justify-between gap-2 border-b border-gray-100 py-3 text-sm"><span className="min-w-0 break-words">{m.description}<span className="mt-1 block text-xs text-ink-muted">{formatDate(m.occurredAt)} · {m.account?.name} · {displayLabel(m.status)}</span></span><strong>{m.direction === 'INCOME' ? '+' : '−'} {formatMoney(m.amount, m.currency)}</strong></div>) : <p className="text-sm text-ink-muted">Sin movimientos registrados.</p> : <p className="text-sm text-ink-muted">{missing}</p>}</Block><Block title="Motos e inventario" href={can('motorcycles.read') ? '/motos' : undefined}>{stats ? <><div className="grid grid-cols-3 gap-2 text-center">{[['Disponibles', stats.available], ['Reservadas', stats.reserved], ['Vendidas', stats.sold]].map(([label, value]) => <div key={label} className="rounded-xl bg-surface-alt p-2"><p className="text-xs text-ink-muted">{label}</p><p className="mt-2 text-xl font-semibold">{value}</p></div>)}</div><p className="mt-4 text-sm font-medium">Capital invertido conocido · disponibles</p>{stats.knownCapitalByCurrency.length ? stats.knownCapitalByCurrency.map((c: any) => <p key={c.currency} className="mt-2 text-sm">{formatMoney(c.amount, c.currency)}</p>) : <p className="mt-2 text-sm text-ink-muted">Sin capital conocido registrado.</p>}{stats.availableWithUnknownCost > 0 && <p className="mt-2 text-xs text-amber-800">{stats.availableWithUnknownCost} motos con costo desconocido; no se asume costo cero.</p>}<p className="mt-3 text-xs text-ink-muted">Vendidas: total acumulado. Inventario actual, no filtrado por período.</p></> : <p className="text-sm text-ink-muted">{missing}</p>}</Block></div>
+    <Block title="Para tener en cuenta">{data?.installments ? <p className="text-sm">{overdue.length ? <Link href="/cuotas-cobranzas?estado=OVERDUE" className="text-amber-800">Hay {overdue.length} cuotas vencidas en {currency}: {formatMoney(displayTotal(overdue, currency, 'balance'), currency)}. Revisar cobranzas →</Link> : 'Sin cuotas vencidas en la moneda seleccionada.'}</p> : <p className="text-sm text-ink-muted">Alertas de cobranzas: {missing.toLowerCase()}.</p>}{debts.some(p => p.dueDate && p.dueDate.slice(0, 10) < new Date().toISOString().slice(0, 10)) && <Link href="/cuentas-por-pagar" className="mt-3 block text-sm text-amber-800">Hay pagos de la agencia vencidos. Revisar obligaciones →</Link>}{accounts && !accounts.items.length && <Link href="/caja-bancos" className="mt-3 block text-sm text-brand">Configurá las cuentas y sus saldos iniciales antes de registrar cobros o gastos.</Link>}</Block>
+  </div>;
 }

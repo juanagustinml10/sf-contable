@@ -3,11 +3,10 @@
 import { Suspense, useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Mail, Lock, KeyRound, ArrowRight, ShieldCheck, UserRound, AlertCircle } from "lucide-react";
+import { Mail, LockKeyhole, KeyRound, ArrowRight, ShieldCheck, UserRound, AlertCircle, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent } from "@/components/ui/card";
 import { useAdminAuth, useClientAuth } from "@/components/auth/auth-provider";
 import { LoadingScreen } from "@/components/auth/route-guards";
 
@@ -24,6 +23,7 @@ function AccesoContent() {
   const [adminError, setAdminError] = useState("");
   const [clientError, setClientError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const { user: adminUser, loading: adminLoading, login: loginAdmin } = useAdminAuth();
   const { client, loading: clientLoading, login: loginClient } = useClientAuth();
@@ -77,178 +77,212 @@ function AccesoContent() {
   if (adminLoading || clientLoading) return <LoadingScreen />;
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] px-4 py-8 sm:px-6 sm:py-12">
-      <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
-        {/* Encabezado */}
-        <div className="mb-8 flex flex-col items-center text-center">
-          <div className="relative mb-4 h-20 w-20 overflow-hidden rounded-2xl border border-surface-border bg-white shadow-card sm:h-24 sm:w-24">
+    <div className="flex min-h-svh flex-col bg-white text-[#202024] selection:bg-brand-soft selection:text-brand-dark">
+      <header className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-4 px-5 py-5 sm:px-10 sm:py-7">
+        <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+          <div className="relative h-[49px] w-[78px] shrink-0 overflow-hidden rounded-md bg-[#f7f7f7] sm:h-[58px] sm:w-[92px]">
             <Image
               src="/logo-sf-motos.jpeg"
               alt="Logo SF MOTOS"
               fill
-              className="object-contain p-1.5"
-              sizes="96px"
+              className="object-contain"
+              sizes="(min-width: 640px) 92px, 78px"
               priority
             />
           </div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand">SF MOTOS</p>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-            Intelligence
-          </h1>
-          <p className="mt-1 text-sm text-ink-muted">Gestión empresarial</p>
+          <div className="min-w-0 border-l border-[#e8e8eb] pl-3 sm:pl-4">
+            <p className="text-[17px] font-bold tracking-[0.04em] sm:text-xl">SF MOTOS</p>
+            <p className="mt-0.5 text-[12px] leading-5 text-[#65656f] sm:text-sm">Intelligence <span className="px-0.5 text-brand">·</span> Gestión empresarial</p>
+          </div>
         </div>
-
-        {/* Selector de tipo de acceso */}
-        <div className="mb-6 grid w-full max-w-xl grid-cols-2 gap-2 rounded-xl border border-surface-border bg-white p-1 shadow-card">
-          <button
-            type="button"
-            onClick={() => setMode("admin")}
-            className={`flex items-center justify-center gap-2 rounded-lg px-3 py-3 text-sm font-medium transition-colors ${
-              mode === "admin"
-                ? "bg-gray-900 text-white"
-                : "text-ink-muted hover:bg-gray-50 hover:text-ink"
-            }`}
-          >
-            <ShieldCheck className="h-4 w-4" />
-            <span className="leading-tight">Acceso administrativo</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("cliente")}
-            className={`flex items-center justify-center gap-2 rounded-lg px-3 py-3 text-sm font-medium transition-colors ${
-              mode === "cliente"
-                ? "bg-gray-900 text-white"
-                : "text-ink-muted hover:bg-gray-50 hover:text-ink"
-            }`}
-          >
-            <UserRound className="h-4 w-4" />
-            <span className="leading-tight">Soy cliente</span>
-          </button>
+        <div className="hidden items-center gap-2 text-xs font-medium text-[#65656f] sm:flex">
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-brand" />
+          Portal de acceso
         </div>
+      </header>
 
-        <div className="grid w-full max-w-5xl gap-6 lg:grid-cols-2">
-          {/* Acceso administrativo */}
-          <Card className={mode === "admin" ? "border-gray-300" : "hidden lg:block lg:opacity-70"}>
-            <CardContent className="p-6 sm:p-7">
-              <div className="mb-6">
-                <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-gray-100 text-ink">
-                  <ShieldCheck className="h-5 w-5" />
-                </div>
-                <h2 className="text-lg font-semibold text-ink">Acceso administrativo</h2>
-                <p className="mt-1 text-sm text-ink-muted">
-                  Ingresá con tu correo y contraseña para gestionar la agencia.
-                </p>
+      <main className="mx-auto grid w-full max-w-[1120px] flex-1 items-center gap-12 px-4 py-5 min-[390px]:px-6 sm:px-10 sm:py-12 lg:grid-cols-[1fr_440px] lg:gap-16 lg:py-16 xl:gap-24">
+        <aside className="hidden min-w-0 flex-col items-start lg:flex" aria-label="SF MOTOS Intelligence">
+          <div className="mb-7 flex items-center gap-3">
+            <span aria-hidden="true" className="h-[2px] w-8 bg-brand" />
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#65656f]">Una gestión más simple</p>
+          </div>
+          <h2 className="text-[54px] font-semibold leading-[1.06] tracking-[-0.045em] xl:text-[62px]">
+            Todo en orden.<br />
+            <span className="text-[#85858e]">Todo en un lugar.</span>
+          </h2>
+          <p className="mt-6 max-w-[350px] text-[17px] leading-7 text-[#65656f]">
+            El día a día de tu agencia, conectado.<br />
+            La información que necesitás, a tu alcance.
+          </p>
+          <div className="mt-12 w-full max-w-[360px] border-t border-[#e8e8eb]">
+            <div className="flex items-start gap-4 border-b border-[#e8e8eb] py-5">
+              <span aria-hidden="true" className="pt-0.5 font-mono text-[11px] text-brand">01</span>
+              <div><p className="text-sm font-semibold">Para tu equipo</p><p className="mt-1 text-sm text-[#65656f]">Un espacio para administrar tu agencia.</p></div>
+            </div>
+            <div className="flex items-start gap-4 py-5">
+              <span aria-hidden="true" className="pt-0.5 font-mono text-[11px] text-brand">02</span>
+              <div><p className="text-sm font-semibold">Para tus clientes</p><p className="mt-1 text-sm text-[#65656f]">Su estado de cuenta, de forma privada.</p></div>
+            </div>
+          </div>
+        </aside>
+
+        <section className="mx-auto w-full min-w-0 max-w-[440px] overflow-hidden rounded-[22px] border border-[#e8e8eb] bg-white shadow-[0_2px_4px_rgba(24,24,27,0.02),0_16px_56px_-24px_rgba(24,24,27,0.16)]" aria-label="Ingresar a SF MOTOS Intelligence">
+          <div className="px-5 pb-7 pt-5 min-[390px]:px-7 min-[390px]:pb-8 min-[390px]:pt-7 sm:px-8 sm:pb-9 sm:pt-8">
+            <nav className="mb-7 grid grid-cols-2 gap-1 rounded-xl border border-[#ededf0] bg-[#f5f5f7] p-1" aria-label="Tipo de acceso">
+              <button
+                type="button"
+                aria-pressed={mode === "admin"}
+                aria-controls="admin-access"
+                onClick={() => setMode("admin")}
+                className={`flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 sm:text-sm ${mode === "admin" ? "bg-white text-[#202024] shadow-[0_1px_4px_rgba(0,0,0,0.08)]" : "text-[#65656f] hover:text-[#202024]"}`}
+              >
+                <ShieldCheck aria-hidden="true" className={`h-4 w-4 shrink-0 ${mode === "admin" ? "text-brand" : ""}`} />
+                Administración
+              </button>
+              <button
+                type="button"
+                aria-pressed={mode === "cliente"}
+                aria-controls="client-access"
+                onClick={() => setMode("cliente")}
+                className={`flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 sm:text-sm ${mode === "cliente" ? "bg-white text-[#202024] shadow-[0_1px_4px_rgba(0,0,0,0.08)]" : "text-[#65656f] hover:text-[#202024]"}`}
+              >
+                <UserRound aria-hidden="true" className={`h-4 w-4 shrink-0 ${mode === "cliente" ? "text-brand" : ""}`} />
+                Soy cliente
+              </button>
+            </nav>
+
+            <div id="admin-access" hidden={mode !== "admin"}>
+              <div className="mb-7">
+                <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-brand">Tu espacio de trabajo</p>
+                <h1 className="text-[26px] font-semibold leading-[1.15] tracking-[-0.025em] min-[390px]:text-[29px]">Acceso administrativo</h1>
+                <p className="mt-2.5 text-sm leading-6 text-[#65656f]">Ingresá con tu correo y contraseña para gestionar la agencia.</p>
               </div>
 
-              <form onSubmit={handleAdminSubmit} className="space-y-4">
+              <form onSubmit={handleAdminSubmit} className="space-y-5" aria-busy={submitting}>
                 <div className="space-y-2">
-                  <Label htmlFor="email">Correo electrónico</Label>
+                  <Label htmlFor="email" className="text-[13px] font-semibold text-[#3f3f46]">Correo electrónico</Label>
                   <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
+                    <Mail aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#85858e]" />
                     <Input
                       id="email"
                       type="email"
                       autoComplete="email"
                       placeholder="nombre@sfmotos.com"
-                      className="pl-10"
+                      className="h-[52px] rounded-xl border-[#dedee4] pl-11 text-base placeholder:text-[#94949d]"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       disabled={submitting}
+                      aria-invalid={!!adminError}
+                      aria-describedby={adminError ? "admin-error" : undefined}
                     />
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="password">Contraseña</Label>
+                  <Label htmlFor="password" className="text-[13px] font-semibold text-[#3f3f46]">Contraseña</Label>
                   <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
+                    <LockKeyhole aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#85858e]" />
                     <Input
                       id="password"
-                      type="password"
+                      type={showPassword ? "text" : "password"}
                       autoComplete="current-password"
                       placeholder="Ingresá tu contraseña"
-                      className="pl-10"
+                      className="h-[52px] rounded-xl border-[#dedee4] pl-11 pr-14 text-base placeholder:text-[#94949d]"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       disabled={submitting}
+                      aria-invalid={!!adminError}
+                      aria-describedby={adminError ? "admin-error" : undefined}
                     />
+                    <button
+                      type="button"
+                      aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                      aria-pressed={showPassword}
+                      aria-controls="password"
+                      disabled={submitting}
+                      onClick={() => setShowPassword(value => !value)}
+                      className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-[#65656f] hover:bg-[#f5f5f7] hover:text-[#202024] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+                    >
+                      {showPassword ? <EyeOff aria-hidden="true" className="h-[18px] w-[18px]" /> : <Eye aria-hidden="true" className="h-[18px] w-[18px]" />}
+                    </button>
                   </div>
                 </div>
 
                 {adminError && (
-                  <p className="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <p id="admin-error" role="alert" className="flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 px-3 py-3 text-sm text-red-800">
+                    <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
                     {adminError}
                   </p>
                 )}
 
-                <Button type="submit" className="h-11 w-full bg-gray-900 hover:bg-black" disabled={submitting}>
-                  {submitting ? "Ingresando…" : "Ingresar al panel"}
-                  <ArrowRight className="h-4 w-4" />
+                <Button type="submit" className="h-[52px] w-full justify-between rounded-xl px-5 text-[15px] font-semibold shadow-[0_3px_8px_rgba(200,30,30,0.12)]" disabled={submitting}>
+                  {submitting ? "Ingresando…" : "Iniciar sesión"}
+                  <ArrowRight aria-hidden="true" className="h-[18px] w-[18px]" />
                 </Button>
               </form>
-            </CardContent>
-          </Card>
+              <p className="mt-5 text-center text-xs leading-5 text-[#71717b]">Acceso exclusivo para personal autorizado.</p>
+            </div>
 
-          {/* Acceso cliente */}
-          <Card className={mode === "cliente" ? "border-gray-300" : "hidden lg:block lg:opacity-70"}>
-            <CardContent className="p-6 sm:p-7">
-              <div className="mb-6">
-                <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-brand-soft text-brand">
-                  <UserRound className="h-5 w-5" />
-                </div>
-                <h2 className="text-lg font-semibold text-ink">Consultar mi estado de cuenta</h2>
-                <p className="mt-1 text-sm text-ink-muted">
-                  Ingresá únicamente el código numérico de 12 dígitos que te entregó la agencia.
-                </p>
+            <div id="client-access" hidden={mode !== "cliente"}>
+              <div className="mb-7">
+                <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-brand">Tu información, a mano</p>
+                <h1 className="text-[26px] font-semibold leading-[1.15] tracking-[-0.025em] min-[390px]:text-[29px]">Consultar mi <br />estado de cuenta</h1>
+                <p className="mt-2.5 text-sm leading-6 text-[#65656f]">Un acceso simple y privado a la información de tu cuenta.</p>
               </div>
 
-              <form onSubmit={handleClientSubmit} className="space-y-4">
+              <form onSubmit={handleClientSubmit} className="space-y-5" aria-busy={submitting}>
                 <div className="space-y-2">
-                  <Label htmlFor="clientCode">Código de acceso</Label>
+                  <Label htmlFor="clientCode" className="text-[13px] font-semibold text-[#3f3f46]">Código privado de cliente</Label>
                   <div className="relative">
-                    <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
+                    <KeyRound aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#85858e]" />
                     <Input
                       id="clientCode"
                       inputMode="numeric"
                       autoComplete="off"
                       placeholder="000000000000"
                       maxLength={12}
-                      className="pl-10 tracking-[0.12em]"
+                      className="h-14 rounded-xl border-[#dedee4] pl-11 text-lg tabular-nums tracking-[0.16em] placeholder:text-[#a0a0a9]"
                       value={clientCode}
                       onChange={(e) => setClientCode(e.target.value.replace(/\D/g, "").slice(0, 12))}
                       disabled={submitting}
+                      aria-invalid={!!clientError}
+                      aria-describedby={`client-code-help${clientError ? " client-error" : ""}`}
                     />
                   </div>
-                  <p className="text-xs text-ink-subtle">
-                    Código privado, aleatorio y único. No compartas este código con terceros.
-                  </p>
+                  <p id="client-code-help" className="text-xs leading-5 text-[#71717b]">Ingresá los 12 dígitos que te entregó la agencia.</p>
                 </div>
 
                 {clientError && (
-                  <p className="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <p id="client-error" role="alert" className="flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 px-3 py-3 text-sm text-red-800">
+                    <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
                     {clientError}
                   </p>
                 )}
 
-                <Button type="submit" className="h-11 w-full" disabled={submitting}>
+                <Button type="submit" className="h-[52px] w-full justify-between gap-2 rounded-xl px-4 text-[14px] font-semibold shadow-[0_3px_8px_rgba(200,30,30,0.12)] min-[390px]:px-5 min-[390px]:text-[15px]" disabled={submitting}>
                   {submitting ? "Validando…" : "Consultar estado de cuenta"}
-                  <ArrowRight className="h-4 w-4" />
+                  <ArrowRight aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
                 </Button>
               </form>
 
-              <div className="mt-5 rounded-lg bg-surface-alt px-3 py-3 text-xs leading-5 text-ink-muted">
-                Si no tenés tu código o no podés ingresar, comunicate con la agencia para recibir ayuda.
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+              <p className="mt-5 text-center text-xs leading-5 text-[#71717b]">¿No tenés tu código? Solicitáselo a la agencia.<br />Recordá que es privado: no lo compartas.</p>
+            </div>
+          </div>
+          <div className="flex items-center justify-center gap-2 border-t border-[#ededf0] bg-[#fafafa] px-4 py-4 text-[11px] font-medium tracking-wide text-[#71717b]">
+            <LockKeyhole aria-hidden="true" className="h-3.5 w-3.5" />
+            Acceso privado <span aria-hidden="true" className="mx-0.5 text-[#c8c8ce]">/</span> SF MOTOS Intelligence
+          </div>
+        </section>
+      </main>
 
-        <p className="mt-8 text-center text-xs text-ink-subtle">
-          © {new Date().getFullYear()} SF MOTOS. Sistema de uso interno.
+      <footer className="mx-auto flex w-full max-w-[1200px] flex-wrap items-center justify-center gap-x-4 gap-y-2 px-5 pb-5 pt-3 text-[11px] text-[#71717b] sm:justify-between sm:px-10 sm:pb-7 sm:pt-5">
+        <p>© {new Date().getFullYear()} SF MOTOS. Todos los derechos reservados.</p>
+        <p className="hidden items-center gap-2 sm:flex">
+          <span aria-hidden="true" className="inline-block h-[2px] w-4 bg-brand" />
+          Intelligence · Gestión empresarial
         </p>
-      </div>
+      </footer>
     </div>
   );
 }

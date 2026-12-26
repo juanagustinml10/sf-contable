@@ -29,6 +29,8 @@ import { useAdminAuth } from "@/components/auth/auth-provider";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/utils";
 import type { MotorcycleDetailResponse, MotorcycleStatus, SupplierRow } from "@/types/entities";
 import { UnitCostForm } from '@/components/motorcycles/unit-cost-form';
+import { AdditionalInfo } from '@/components/shared/additional-info';
+import { currencyLabel, displayLabel } from '@/lib/display-labels';
 
 function statusBadge(status: MotorcycleStatus) {
   if (status === "AVAILABLE") return <Badge variant="success">Disponible</Badge>;
@@ -46,7 +48,7 @@ function actionLabel(action: string) {
     MOTORCYCLE_ARCHIVED: "Archivada",
     MOTORCYCLE_REACTIVATED: "Reactivada",
   };
-  return map[action] ?? action;
+  return map[action] ?? 'Actualización registrada';
 }
 
 const historyFields = {
@@ -68,10 +70,10 @@ function historyChanges({ before, after }: MotorcycleDetailResponse["history"][n
   if (!before || !after) return [];
   const changed = Object.entries(historyFields)
     .filter(([field]) => before[field] !== after[field])
-    .map(([field, label]) => ({
-      label,
-      value: `${before[field] ?? "Sin dato"} → ${after[field] ?? "Sin dato"}`,
-    }));
+    .map(([field, label]) => {
+      const show = (value: unknown) => field === 'currency' ? currencyLabel(String(value)) : (value ?? "Sin dato");
+      return { label, value: `${show(before[field])} → ${show(after[field])}` };
+    });
   if (before.supplierId !== after.supplierId) changed.push({ label: "Proveedor", value: "Actualizado" });
   if (after.photoChanged) changed.push({ label: "Fotografía", value: "Actualizada" });
   return changed;
@@ -179,10 +181,10 @@ export default function MotorcycleDetailPage() {
               {m.purchasePrice === null && <Badge variant="warning">Costo desconocido</Badge>}
             </div>
             <p className="mt-1 text-sm text-ink-muted">
-              {m.internalCode}{m.year ? ` · ${m.year}` : ""}{m.color ? ` · ${m.color}` : ""}{m.displacement ? ` · ${m.displacement}` : ""}
+              {m.year || 'Año sin indicar'}{m.color ? ` · ${m.color}` : ""}{m.displacement ? ` · ${m.displacement}` : ""}
             </p>
             <p className="mt-0.5 text-xs text-ink-subtle">
-              Ingresada el {formatDate(m.entryDate)} · Moneda {m.currency}
+              Ingresada el {formatDate(m.entryDate)} · {currencyLabel(m.currency)}
             </p>
           </div>
         </div>
@@ -269,7 +271,6 @@ export default function MotorcycleDetailPage() {
           </CardHeader>
           <CardContent>
             <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="text-xs text-ink-muted">Código interno</dt><dd className="font-medium text-ink">{m.internalCode}</dd></div>
               <div><dt className="text-xs text-ink-muted">Marca / Modelo</dt><dd className="text-ink">{m.brand} {m.model}</dd></div>
               <div><dt className="text-xs text-ink-muted">Año</dt><dd className="text-ink">{m.year ?? "—"}</dd></div>
               <div><dt className="text-xs text-ink-muted">Color</dt><dd className="text-ink">{m.color ?? "—"}</dd></div>
@@ -286,33 +287,34 @@ export default function MotorcycleDetailPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><TrendingUp className="h-4 w-4" />Costos y referencia</CardTitle>
-            <CardDescription>Valores comerciales de la unidad. Sin movimientos financieros automáticos.</CardDescription>
+            <CardDescription>Precio, costo y ganancia de esta moto.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
               <div><dt className="text-xs text-ink-muted">Precio de compra</dt><dd className="text-ink">{m.purchasePrice === null ? "Desconocido" : formatMoney(m.purchasePrice, m.currency, 2)}</dd></div>
               <div><dt className="text-xs text-ink-muted">Precio de venta de referencia</dt><dd className="font-medium text-ink">{formatMoney(m.salePrice, m.currency, 2)}</dd></div>
-              <div><dt className="text-xs text-ink-muted">Moneda</dt><dd className="text-ink">{m.currency}</dd></div>
+              <div><dt className="text-xs text-ink-muted">Moneda</dt><dd className="text-ink">{currencyLabel(m.currency)}</dd></div>
               <div><dt className="text-xs text-ink-muted">Gastos adicionales registrados</dt><dd className="text-ink">{detail.additionalExpenses.length === 0 ? "Sin gastos registrados" : `${detail.additionalExpenses.length} registro(s)`}</dd></div>
               {canWrite && can('finance.movements.write') && <UnitCostForm motorcycleId={m.id} currency={m.currency} onSaved={load} />}
               {detail.saleOperation && <div className="space-y-1 rounded-lg border p-3 text-sm"><p className="font-medium">Venta {detail.saleOperation.saleNumber}</p><p>Precio acordado: {formatMoney(detail.saleOperation.finalPrice, detail.saleOperation.currency)}</p><p>Ganancia comercial bruta: {detail.saleOperation.grossProfit === null ? 'No calculable' : formatMoney(detail.saleOperation.grossProfit, detail.saleOperation.currency)}</p><p>Efectivamente cobrado: {formatMoney(detail.saleOperation.totalCollected, detail.saleOperation.currency)}</p></div>}
-              {detail.additionalExpenses.map(cost => <div key={cost.id} className="rounded-lg border p-3 text-sm"><p>{cost.description} · {formatMoney(cost.amount, cost.currency)}{cost.reversed ? ' · Revertido (excluido del costo)' : ''}</p><p className="text-xs text-ink-muted">{formatDate(cost.occurredAt)}{cost.movementId ? ` · Movimiento ${cost.movementId}` : ' · Costo documentado sin pago asociado'}</p></div>)}
+              {detail.additionalExpenses.map(cost => <div key={cost.id} className="rounded-lg bg-white p-3 text-sm"><p>{cost.description} · {formatMoney(cost.amount, cost.currency)}{cost.reversed ? ' · Revertido' : ''}</p><p className="text-xs text-ink-muted">{formatDate(cost.occurredAt)} · {cost.movementId ? 'Vinculado a un pago registrado' : 'Anotado sin pago asociado'}</p></div>)}
             </dl>
             <div className="rounded-lg border border-surface-border bg-surface-alt p-3 text-xs text-ink-muted">
               <div className="flex items-start gap-2">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
-                <p>Registrar o editar esta moto no genera egresos de caja, cuentas por pagar ni movimientos financieros ficticios. La integración con compras/ventas se realizará en etapas posteriores.</p>
+                <p>Los pagos de compra y venta se actualizan automáticamente. La ganancia de la venta es distinta del dinero efectivamente cobrado.</p>
               </div>
             </div>
           </CardContent>
         </Card>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <p className="text-sm text-ink-muted">Código interno de la moto: <strong className="text-ink">{m.internalCode}</strong></p>
+      <section aria-label="Compras, pagos e historial de la moto"><div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><ReceiptText className="h-4 w-4" />Compras y movimientos vinculados</CardTitle>
-            <CardDescription>Relaciones preparadas para etapas financieras posteriores.</CardDescription>
+            <CardDescription>Compras y pagos registrados para esta unidad.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div>
@@ -325,7 +327,7 @@ export default function MotorcycleDetailPage() {
                     <li key={p.id} className="flex items-center justify-between gap-3 rounded-lg border border-surface-border px-3 py-2">
                       <div>
                         <p className="font-medium text-ink">{p.description}</p>
-                        <p className="text-xs text-ink-muted">{formatDate(p.purchaseDate)} · {p.status}</p>
+                        <p className="text-xs text-ink-muted">{formatDate(p.purchaseDate)} · {displayLabel(p.status)}</p>
                       </div>
                       <span className="font-medium text-ink">{formatMoney(p.totalAmount, p.currency, 2)}</span>
                     </li>
@@ -342,8 +344,8 @@ export default function MotorcycleDetailPage() {
                   {financialMovements.map((mv) => (
                     <li key={mv.id} className="flex items-center justify-between gap-3 rounded-lg border border-surface-border px-3 py-2">
                       <div>
-                        <p className="font-medium text-ink">{mv.type}</p>
-                        <p className="text-xs text-ink-muted">{formatDateTime(mv.occurredAt)} · {mv.direction} · {mv.status}</p>
+                        <p className="font-medium text-ink">{displayLabel(mv.type)}</p>
+                        <p className="text-xs text-ink-muted">{formatDateTime(mv.occurredAt)} · {displayLabel(mv.direction)} · {displayLabel(mv.status)}</p>
                       </div>
                       <span className="font-medium text-ink">{formatMoney(mv.amount, mv.currency, 2)}</span>
                     </li>
@@ -357,7 +359,7 @@ export default function MotorcycleDetailPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><Calendar className="h-4 w-4" />Historial de modificaciones</CardTitle>
-            <CardDescription>Registro de auditoría de la unidad (sin datos sensibles).</CardDescription>
+            <CardDescription>Historial de cambios de esta moto.</CardDescription>
           </CardHeader>
           <CardContent>
             {history.length === 0 ? (
@@ -383,6 +385,7 @@ export default function MotorcycleDetailPage() {
         </Card>
       </div>
 
+      </section>
       <MotorcycleFormDialog
         open={editOpen}
         onOpenChange={setEditOpen}

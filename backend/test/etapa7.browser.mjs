@@ -65,8 +65,7 @@ test('Etapa 7 móvil: compra parcial descuenta pago y genera deuda en el mismo f
   await dialog().getByLabel('Precio de venta de referencia *').fill('1200'); await dialog().getByLabel('Proveedor o agencia (opcional)').selectOption(supplier.id);
   await dialog().getByLabel('Modalidad de adquisición').selectOption('PARTIAL'); await dialog().getByLabel('Importe efectivamente abonado').fill('200');
   await dialog().getByLabel('Cuenta financiera', { exact: true }).selectOption(cash.id);
-  await dialog().getByRole('button', { name: /Datos opcionales y fotografía/ }).click();
-  await dialog().getByLabel('Precio de compra (dejar vacío si se desconoce)').fill('700');
+  await dialog().getByLabel('Costo de compra', { exact: true }).fill('700');
   await dialog().getByRole('button', { name: 'Ingresar moto', exact: true }).click();
   await expect(dialog()).toHaveCount(0);
   assert.equal((await data('/finance/accounts')).items.find(a => a.id === cash.id).currentBalance, 5800);
@@ -80,19 +79,19 @@ test('Etapa 7 móvil: cobranza parcial de cuota con selección de cuenta', async
   await page.getByPlaceholder('Cliente, DNI, moto o VTA-...').fill(financedSale.sale.saleNumber); await page.getByRole('button', { name: 'Buscar', exact: true }).click();
   await page.getByRole('button', { name: 'Cobrar', exact: true }).click();
   await field('Importe', '100'); await dialog().getByLabel('Cuenta financiera', { exact: true }).selectOption(cash.id);
-  await dialog().getByRole('button', { name: 'Registrar cobro', exact: true }).click(); await expect(dialog()).toHaveCount(0);
+  await dialog().getByRole('button', { name: 'Confirmar cobro', exact: true }).click(); await expect(dialog()).toHaveCount(0);
   const updated = await data(`/sales/${financedSale.sale.id}`); assert.equal(updated.installments[0].paidAmount, 100); assert.equal(updated.totals.balance, 900);
 }, { timeout: 90000 });
 
 test('Etapa 7: escritorio y móviles, conciliación, ficha de proveedor y costos sin desbordes', async () => {
   for (const width of [360, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const [route, title] of [['ventas', 'Ventas'], ['cuotas-cobranzas', 'Cuotas y cobranzas'], ['conciliacion', 'Conciliación administrativa']]) {
+    for (const [route, title] of [['ventas', 'Ventas'], ['cuotas-cobranzas', 'Cuotas y cobranzas'], ['conciliacion', 'Revisar operaciones anteriores']]) {
       await nav(route, title); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${route} ${width}`);
     }
   }
   await page.goto(`http://localhost:3003/proveedores/${supplier.id}`); await expect(page.getByText('Resumen de compras y pagos', { exact: true })).toBeVisible();
-  await page.goto(`http://localhost:3003/motos/${motorcycle.id}`); await page.getByRole('button', { name: 'Asociar costo directo', exact: true }).click();
+  await page.goto(`http://localhost:3003/motos/${motorcycle.id}`); await page.getByRole('button', { name: 'Agregar costo de la moto', exact: true }).click();
   await dialog().getByLabel('Concepto', { exact: true }).fill('Reparación documentada navegador'); await dialog().getByLabel('Importe', { exact: true }).fill('50');
   await dialog().getByLabel('Tratamiento financiero del costo').selectOption('COST_ONLY'); await dialog().getByRole('button', { name: 'Confirmar costo', exact: true }).click(); await expect(dialog()).toHaveCount(0);
   assert.equal((await data(`/sales/${cashSale.id}`)).pricing.grossProfit, 350);

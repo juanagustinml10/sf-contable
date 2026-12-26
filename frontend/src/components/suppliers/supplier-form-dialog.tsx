@@ -13,6 +13,7 @@ import {
 import { StatusMessage } from "@/components/shared/status-message";
 import { apiFetch } from "@/lib/api";
 import type { SupplierRow } from "@/types/entities";
+import { AdditionalInfo } from '@/components/shared/additional-info';
 
 type FormValues = {
   name: string;
@@ -117,6 +118,8 @@ export function SupplierFormDialog({ open, onOpenChange, supplier, onSaved }: Su
               placeholder="Ej. Distribuidora Motos S.A."
             />
           </div>
+          <div className="space-y-1.5"><Label htmlFor="sup-phone">Teléfono</Label><Input id="sup-phone" required type="tel" inputMode="tel" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="Ej. 11 5555-1234" /></div>
+          <AdditionalInfo>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="sup-cuit">CUIT (opcional)</Label>
@@ -126,18 +129,6 @@ export function SupplierFormDialog({ open, onOpenChange, supplier, onSaved }: Su
                 value={form.cuit}
                 onChange={(e) => setForm({ ...form, cuit: e.target.value.replace(/[^\d-]/g, "") })}
                 placeholder="30-12345678-9"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="sup-phone">Teléfono</Label>
-              <Input
-                id="sup-phone"
-                required
-                type="tel"
-                inputMode="tel"
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                placeholder="Ej. 11 5555-1234"
               />
             </div>
           </div>
@@ -181,6 +172,7 @@ export function SupplierFormDialog({ open, onOpenChange, supplier, onSaved }: Su
             />
           </div>
 
+          </AdditionalInfo>
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
             <Button type="submit" disabled={submitting}>

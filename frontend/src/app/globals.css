@@ -63,6 +63,44 @@ a {
 
 @layer components {
   .page-container {
-    @apply mx-auto w-full max-w-[1600px] px-4 py-4 sm:px-6 sm:py-6;
+    @apply mx-auto w-full min-w-0 max-w-[1360px] px-4 pt-6 pb-28 sm:px-7 sm:pt-8 lg:pb-10;
   }
 }
+
+/* Administrative workspace: calm surfaces, clear hierarchy, no changes to the portal. */
+.admin-shell { --surface-alt: #f7f8fa; }
+.admin-shell .sf-card { border-color: transparent; box-shadow: none; background: #f8f9fb; border-radius: 1rem; }
+.admin-shell .sf-card .sf-card { background: #fff; }
+.admin-shell .sf-card h3 > svg { display: none; }
+.admin-shell h1 { font-size: clamp(1.375rem, 2.3vw, 1.75rem); font-weight: 650; }
+.admin-shell p, .sf-dialog p { overflow-wrap: anywhere; }
+.admin-shell select, .sf-dialog select { max-width: 100%; min-width: 0; min-height: 44px; }
+#section-choice { text-overflow: ellipsis; }
+.section-tabs a { white-space: nowrap; }
+.admin-shell input, .sf-dialog input, .sf-dialog textarea { min-height: 44px; }
+.admin-shell table th { font-size: 11px; text-transform: none; letter-spacing: 0; }
+.admin-shell a:focus-visible, .admin-shell button:focus-visible, summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+.mobile-navigation { padding-bottom: env(safe-area-inset-bottom); }
+.sf-dialog { overscroll-behavior: contain; }
+.sf-dialog h2 { padding-right: 2rem; }
+.additional-info { border-top: 1px solid #e9ebef; margin-top: 1rem; padding-top: .5rem; }
+.additional-info > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: .75rem; list-style: none; color: #4b5563; font-size: .875rem; font-weight: 500; }
+.additional-info > summary::after { content: '+'; font-size: 1.1rem; }
+.additional-info[open] > summary::after { content: '−'; }
+.additional-info > summary::-webkit-details-marker { display: none; }
+.additional-info > .additional-content { padding: .75rem 0; }
+.metric-value { font-variant-numeric: tabular-nums; letter-spacing: -.035em; }
+@media (max-width: 767px) {
+  .admin-shell button, .sf-dialog button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .admin-shell button > svg, .sf-dialog button > svg { flex-shrink: 0; }
+  .sf-dialog .grid { grid-template-columns: minmax(0, 1fr); }
+  .sf-dialog .grid > * { grid-column: auto; }
+  .sf-dialog input, .sf-dialog select, .sf-dialog textarea { font-size: 16px; }
+  .sf-dialog { padding: 1.25rem; }
+  .admin-shell .sf-card > div { min-width: 0; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .admin-shell .md\:hidden { display: block; }
+  .admin-shell .hidden.md\:block { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }

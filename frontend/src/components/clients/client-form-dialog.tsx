@@ -13,6 +13,7 @@ import {
 import { StatusMessage } from "@/components/shared/status-message";
 import { apiFetch } from "@/lib/api";
 import type { ClientRow } from "@/types/entities";
+import { AdditionalInfo } from '@/components/shared/additional-info';
 
 type FormValues = {
   firstName: string;
@@ -170,7 +171,7 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
             />
           </div>
 
-          <div className="space-y-1.5">
+          <AdditionalInfo><div className="space-y-1.5">
             <Label htmlFor="client-email">Correo electrónico (opcional)</Label>
             <Input
               id="client-email"
@@ -180,7 +181,7 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
               onChange={(e) => setForm({ ...form, email: e.target.value })}
               placeholder="nombre@correo.com"
             />
-          </div>
+          </div></AdditionalInfo>
 
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

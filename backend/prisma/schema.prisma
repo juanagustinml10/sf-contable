@@ -108,6 +108,7 @@ enum MovementType {
   CHECK_ISSUE
   CHECK_SETTLEMENT
   CHECK_BOUNCE
+  EXCHANGE_COMMISSION
 }
 
 enum MovementDirection {
@@ -147,6 +148,25 @@ enum CheckStatus {
 enum ExchangeStatus {
   CONFIRMED
   VOIDED
+}
+
+enum ExchangeKind {
+  THIRD_PARTY
+  OWN_TRANSFER
+}
+
+enum ExchangeSettlementStatus {
+  PENDING
+  PARTIAL
+  COMPLETED
+  CANCELED
+  VOIDED
+}
+
+enum ExchangeLegStatus {
+  PENDING
+  RELEASED
+  CANCELED
 }
 
 enum NotificationChannel {
@@ -209,6 +229,9 @@ enum AuditAction {
   CHECK_UPDATED
   CHECK_STATUS_CHANGED
   CASH_AUDIT_CREATED
+  EXCHANGE_OPERATION_CREATED
+  EXCHANGE_OPERATION_VOIDED
+  EXCHANGE_LEG_RELEASED
   PERMISSION_DENIED
 }
 
@@ -270,6 +293,8 @@ model User {
   movementsCreated   FinancialMovement[] @relation("MovementCreatedBy")
   auditLogs          AuditLog[]         @relation("AuditActor")
   cashAudits         CashAudit[]
+  exchangesCreated   ExchangeOperation[] @relation("ExchangeCreatedBy")
+  exchangesVoided    ExchangeOperation[] @relation("ExchangeVoidedBy")
 
   @@index([roleId])
   @@index([status])
@@ -562,6 +587,8 @@ model FinancialAccount {
   settlementChecks Check[]   @relation("CheckSettlementAccount")
   exchangesFrom  ExchangeOperation[] @relation("ExchangeFrom")
   exchangesTo    ExchangeOperation[] @relation("ExchangeTo")
+  exchangeLegs   ExchangeLeg[]
+  exchangeCommissions ExchangeOperation[] @relation("ExchangeCommissionAccount")
   transfersFrom  FinancialTransfer[] @relation("TransferFrom")
   transfersTo    FinancialTransfer[] @relation("TransferTo")
 
@@ -641,6 +668,7 @@ model FinancialMovement {
   account          FinancialAccount @relation(fields: [accountId], references: [id])
   category         FinancialCategory? @relation(fields: [categoryId], references: [id])
   transfer         FinancialTransfer? @relation(fields: [transferId], references: [id])
+  releasedLeg      ExchangeLeg?
   payment          Payment?         @relation(fields: [paymentId], references: [id])
   payable          AccountPayable?  @relation(fields: [payableId], references: [id])
   motorcycle       Motorcycle?      @relation("MotorcyclePurchaseMovement", fields: [motorcycleId], references: [id])
@@ -656,6 +684,7 @@ model FinancialMovement {
   @@index([status])
   @@index([categoryId])
   @@index([transferId])
+  @@index([exchangeId])
 }
 
 // The result and request are committed with the ledger, never in a process cache.
@@ -738,6 +767,7 @@ model Check {
   photoPath           String?
   reference           String?
   notes               String?
+  exchangeId          String?     @db.Uuid
   clearedAt           DateTime?
   deliveredAt         DateTime?
   rejectedAt          DateTime?
@@ -747,36 +777,78 @@ model Check {
 
   account             FinancialAccount? @relation("CheckAccount", fields: [accountId], references: [id])
   settlementAccount   FinancialAccount? @relation("CheckSettlementAccount", fields: [settlementAccountId], references: [id])
+  exchange            ExchangeOperation? @relation("ExchangeCheck", fields: [exchangeId], references: [id])
+  exchangeLeg         ExchangeLeg?
   payment             Payment?    @relation(fields: [paymentId], references: [id])
   movements           FinancialMovement[]
 
   @@index([status, dueDate])
   @@index([number])
   @@index([settlementAccountId])
+  @@index([exchangeId])
 }
 
 model ExchangeOperation {
-  id             String         @id @default(uuid()) @db.Uuid
-  occurredAt     DateTime
-  fromAccountId  String         @db.Uuid
-  toAccountId    String         @db.Uuid
-  fromCurrency   Currency
-  toCurrency     Currency
-  fromAmount     Decimal        @db.Decimal(14, 2)
-  toAmount       Decimal        @db.Decimal(14, 2)
-  exchangeRate   Decimal        @db.Decimal(14, 6)
-  feeAmount      Decimal        @default(0) @db.Decimal(14, 2)
-  status         ExchangeStatus @default(CONFIRMED)
-  reference      String?
-  notes          String?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  id                  String                  @id @default(uuid()) @db.Uuid
+  occurredAt          DateTime
+  kind                ExchangeKind            @default(THIRD_PARTY)
+  fromAccountId       String                  @db.Uuid
+  toAccountId         String                  @db.Uuid
+  fromCurrency        Currency
+  toCurrency          Currency
+  fromAmount          Decimal                 @db.Decimal(14, 2)
+  toAmount            Decimal                 @db.Decimal(14, 2)
+  exchangeRate        Decimal                 @db.Decimal(14, 6)
+  feeAmount           Decimal                 @default(0) @db.Decimal(14, 2)
+  commissionCurrency  Currency?
+  commissionAccountId String?                 @db.Uuid
+  referenceRate       Decimal?                @db.Decimal(14, 6)
+  settlementStatus    ExchangeSettlementStatus @default(COMPLETED)
+  status              ExchangeStatus          @default(CONFIRMED)
+  counterpartyName    String?
+  reference           String?
+  notes               String?
+  proofPath           String?
+  idempotencyKey      String?                 @unique
+  voidedAt            DateTime?
+  voidedById          String?                 @db.Uuid
+  voidReason          String?
+  createdById         String?                 @db.Uuid
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
 
-  fromAccount    FinancialAccount @relation("ExchangeFrom", fields: [fromAccountId], references: [id])
-  toAccount      FinancialAccount @relation("ExchangeTo", fields: [toAccountId], references: [id])
-  movements      FinancialMovement[]
+  fromAccount         FinancialAccount        @relation("ExchangeFrom", fields: [fromAccountId], references: [id])
+  toAccount           FinancialAccount        @relation("ExchangeTo", fields: [toAccountId], references: [id])
+  commissionAccount   FinancialAccount?       @relation("ExchangeCommissionAccount", fields: [commissionAccountId], references: [id])
+  createdBy           User?                   @relation("ExchangeCreatedBy", fields: [createdById], references: [id])
+  voidedBy            User?                   @relation("ExchangeVoidedBy", fields: [voidedById], references: [id])
+  legs                ExchangeLeg[]
+  checks              Check[]                 @relation("ExchangeCheck")
+  movements           FinancialMovement[]
 
   @@index([occurredAt])
+  @@index([settlementStatus, occurredAt])
+}
+
+model ExchangeLeg {
+  id          String            @id @default(uuid()) @db.Uuid
+  exchangeId  String            @db.Uuid
+  direction   MovementDirection
+  accountId   String            @db.Uuid
+  currency    Currency
+  amount      Decimal           @db.Decimal(14, 2)
+  status      ExchangeLegStatus @default(PENDING)
+  checkId     String?           @unique @db.Uuid
+  movementId  String?           @unique @db.Uuid
+  releasedAt  DateTime?
+  createdAt   DateTime          @default(now())
+
+  exchange    ExchangeOperation @relation(fields: [exchangeId], references: [id])
+  account     FinancialAccount  @relation(fields: [accountId], references: [id])
+  check       Check?            @relation(fields: [checkId], references: [id])
+  movement    FinancialMovement? @relation(fields: [movementId], references: [id])
+
+  @@index([exchangeId])
 }
 
 model Notification {

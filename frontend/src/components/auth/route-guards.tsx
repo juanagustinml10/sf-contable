@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAdminAuth, useClientAuth } from "./auth-provider";
-import { getRequiredPermission } from "@/lib/navigation";
+import { ALL_NAV_ITEMS, getRequiredPermission } from "@/lib/navigation";
 
 export function LoadingScreen() {
   return (
@@ -35,14 +35,15 @@ export function AdminPermissionGuard({ children }: { children: React.ReactNode }
   const pathname = usePathname();
   const router = useRouter();
   const required = getRequiredPermission(pathname);
+  const fallback = ALL_NAV_ITEMS.find(item => !item.permission || can(item.permission))?.href;
 
   useEffect(() => {
     if (required && !can(required)) {
-      router.replace("/dashboard");
+      if (fallback && fallback.split('?')[0] !== pathname) router.replace(fallback);
     }
-  }, [can, required, router]);
+  }, [can, required, router, fallback, pathname]);
 
-  if (required && !can(required)) return <LoadingScreen />;
+  if (required && !can(required)) return fallback ? <LoadingScreen /> : <div className="p-6 text-sm text-ink-muted">Tu usuario no tiene acceso a estas herramientas. Pedile al administrador que revise tus permisos.</div>;
   return <>{children}</>;
 }
 

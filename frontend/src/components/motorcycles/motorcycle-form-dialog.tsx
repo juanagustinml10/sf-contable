@@ -11,6 +11,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { StatusMessage } from "@/components/shared/status-message";
+import { AdditionalInfo } from "@/components/shared/additional-info";
+import { currencyLabel } from "@/lib/display-labels";
 import { apiFetch } from "@/lib/api";
 import type { MotorcycleRow, SupplierRow } from "@/types/entities";
 import { AccountSelect, useOperationKey } from "@/components/finance/account-select";
@@ -82,7 +84,6 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const keyed = useOperationKey(open);
   const [form, setForm] = useState<FormValues>(EMPTY);
-  const [showOptional, setShowOptional] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -92,7 +93,6 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
     if (!open) return;
     setError(null);
     setFileName(null);
-    setShowOptional(false);
     if (!motorcycle) {
       setFunding('INITIAL_STOCK'); setPaidAmount(''); setDueDate(''); setAccountId(''); setPaymentMethod('CASH');
     }
@@ -204,7 +204,6 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           {error && <StatusMessage type="error" message={error} />}
-          {!isEdit && <div className="space-y-3 rounded-lg border border-surface-border p-3"><Label htmlFor="funding">Modalidad de adquisición</Label><select id="funding" className="h-11 w-full rounded-lg border px-3 text-sm" value={funding} onChange={e => setFunding(e.target.value)}><option value="INITIAL_STOCK">Stock inicial (sin egreso)</option><option value="PAID">Compra pagada totalmente</option><option value="PARTIAL">Compra pagada parcialmente</option><option value="CREDIT">Compra a crédito</option></select>{funding === 'PARTIAL' && <div><Label htmlFor="purchase-paid">Importe efectivamente abonado</Label><Input id="purchase-paid" inputMode="decimal" value={paidAmount} onChange={e => setPaidAmount(e.target.value)} required /></div>}{['PAID', 'PARTIAL'].includes(funding) && <><select aria-label="Medio de pago de compra" className="h-11 w-full rounded-lg border px-3 text-sm" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option value="CASH">Efectivo</option><option value="BANK_TRANSFER">Transferencia bancaria</option></select><AccountSelect value={accountId} onChange={setAccountId} currency={form.currency} method={paymentMethod} /></>}{['PARTIAL', 'CREDIT'].includes(funding) && <div><Label htmlFor="purchase-due">Vencimiento de la obligación</Label><Input id="purchase-due" type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></div>}<p className="text-xs text-ink-muted">Abonado: {funding === 'PAID' ? form.purchasePrice || '0' : funding === 'PARTIAL' ? paidAmount || '0' : '0'} {form.currency}. Pendiente: {funding === 'INITIAL_STOCK' ? 'No genera obligación' : form.purchasePrice ? Math.max(0, Number(form.purchasePrice) - Number(funding === 'PAID' ? form.purchasePrice : paidAmount || 0)).toFixed(2) : 'Costo desconocido: no se contabiliza'}. Sin conversiones automáticas.</p></div>}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
@@ -254,8 +253,8 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
                 }}
                 className="h-10 w-full rounded-lg border border-surface-border bg-white px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand/20"
               >
-                <option value="ARS">ARS</option>
-                <option value="USD">USD</option>
+                <option value="ARS">Pesos</option>
+                <option value="USD">Dólares</option>
               </select>
             </div>
           </div>
@@ -290,18 +289,34 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
             </div>
           </div>
 
-          <button
-            type="button"
-            aria-expanded={showOptional}
-            onClick={() => setShowOptional((v) => !v)}
-            className="flex w-full items-center justify-between rounded-lg border border-surface-border bg-surface-alt px-4 py-2.5 text-sm font-medium text-ink"
-          >
-            <span>Datos opcionales y fotografía</span>
-            <span className="text-xs text-ink-muted">{showOptional ? "Ocultar" : "Mostrar"}</span>
-          </button>
+          {!isEdit && <div className="space-y-3 rounded-lg border border-surface-border p-4">
+            <div className="space-y-1.5"><Label htmlFor="funding">Modalidad de adquisición</Label>
+              <p className="text-xs text-ink-muted">Elegí si ya estaba en la agencia o si la compraste.</p>
+              <select id="funding" className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm" value={funding} onChange={e => setFunding(e.target.value)}>
+                <option value="INITIAL_STOCK">Ya estaba en la agencia (sin pago)</option>
+                <option value="PAID">Compra pagada totalmente</option>
+                <option value="PARTIAL">Compra pagada parcialmente</option>
+                <option value="CREDIT">Compra a crédito</option>
+              </select>
+            </div>
+            {funding === 'PARTIAL' && <div className="space-y-1.5"><Label htmlFor="purchase-paid">Importe efectivamente abonado</Label><Input id="purchase-paid" inputMode="decimal" value={paidAmount} onChange={e => setPaidAmount(e.target.value)} required /></div>}
+            {['PAID', 'PARTIAL'].includes(funding) && <>
+              <div className="space-y-1.5"><Label htmlFor="purchase-method">Medio de pago de compra</Label>
+                <select id="purchase-method" className="h-11 w-full rounded-lg border border-surface-border bg-white px-3 text-sm" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
+                  <option value="CASH">Efectivo</option>
+                  <option value="BANK_TRANSFER">Transferencia bancaria</option>
+                </select>
+              </div>
+              <AccountSelect value={accountId} onChange={setAccountId} currency={form.currency} method={paymentMethod} />
+            </>}
+            {['PARTIAL', 'CREDIT'].includes(funding) && <div className="space-y-1.5"><Label htmlFor="purchase-due">Vencimiento de la deuda</Label><Input id="purchase-due" type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></div>}
+            <p className="text-xs text-ink-muted">Abonado: {funding === 'PAID' ? form.purchasePrice || '0' : funding === 'PARTIAL' ? paidAmount || '0' : '0'} {currencyLabel(form.currency)}. Pendiente: {funding === 'INITIAL_STOCK' ? 'No genera deuda' : form.purchasePrice ? Math.max(0, Number(form.purchasePrice) - Number(funding === 'PAID' ? form.purchasePrice : paidAmount || 0)).toFixed(2) : 'Costo desconocido: no se contabiliza'}. No se convierten monedas automáticamente.</p>
+          </div>}
 
-          {showOptional && (
-            <div className="space-y-4 rounded-lg border border-surface-border p-4">
+          {!isEdit && funding !== 'INITIAL_STOCK' && <div className="space-y-1.5"><Label htmlFor="moto-known-cost">Costo de compra</Label><Input id="moto-known-cost" required inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" value={form.purchasePrice} onChange={e => update('purchasePrice', e.target.value)} /><p className="text-xs text-ink-muted">El pago y la deuda se registran juntos al guardar la moto.</p></div>}
+
+          <AdditionalInfo>
+            <div className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="moto-year">Año</Label>
@@ -337,7 +352,7 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
                 </div>
               </div>
 
-              <div className="space-y-1.5">
+              {(isEdit || funding === 'INITIAL_STOCK') && <div className="space-y-1.5">
                 <Label htmlFor="moto-purchase-price">Precio de compra (dejar vacío si se desconoce)</Label>
                 <Input
                   id="moto-purchase-price"
@@ -349,7 +364,7 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
                   placeholder="No asumir como cero"
                 />
                 <p className="text-xs text-ink-subtle">Si se desconoce, la unidad se diferencia del capital invertido conocido.</p>
-              </div>
+              </div>}
 
               <div className="space-y-1.5">
                 <Label htmlFor="moto-photo">Fotografía (opcional, máx. 2 MB)</Label>
@@ -387,7 +402,7 @@ export function MotorcycleFormDialog({ open, onOpenChange, motorcycle, suppliers
                 />
               </div>
             </div>
-          )}
+          </AdditionalInfo>
 
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

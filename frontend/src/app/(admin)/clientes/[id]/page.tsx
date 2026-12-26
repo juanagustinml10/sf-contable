@@ -1,4 +1,5 @@
 "use client";
+import { AdditionalInfo } from '@/components/shared/additional-info';
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -28,6 +29,7 @@ import { ClientFormDialog } from "@/components/clients/client-form-dialog";
 import { apiFetch } from "@/lib/api";
 import { useAdminAuth } from "@/components/auth/auth-provider";
 import { formatDate, formatDateTime, formatMoney, whatsappUrl } from "@/lib/utils";
+import { currencyLabel } from "@/lib/display-labels";
 import type { ClientDetailResponse, ClientRow } from "@/types/entities";
 
 export default function ClientDetailPage() {
@@ -165,7 +167,7 @@ export default function ClientDetailPage() {
             </Badge>
           </div>
           <p className="mt-1 text-sm text-ink-muted">
-            {client.publicCode} · DNI {client.documentNumber} · Registrado el {formatDate(client.createdAt)}
+            DNI {client.documentNumber} · Registrado el {formatDate(client.createdAt)}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -195,17 +197,15 @@ export default function ClientDetailPage() {
         <CardContent>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
             <Button asChild variant="outline" className="min-h-12 flex-col gap-1 py-2 text-xs">
-              <Link href="/ventas">
+              <Link href={`/ventas?accion=nueva&cliente=${client.id}`}>
                 <ReceiptText className="h-4 w-4" />
                 <span>Registrar venta</span>
-                <span className="text-[10px] text-ink-subtle">M?dulo activo</span>
               </Link>
             </Button>
             <Button asChild variant="outline" className="min-h-12 flex-col gap-1 py-2 text-xs">
-              <Link href="/cuotas-cobranzas">
+              <Link href={`/cuotas-cobranzas?estado=PENDING&cliente=${encodeURIComponent(client.documentNumber)}`}>
                 <HandCoins className="h-4 w-4" />
-                <span>Registrar pago</span>
-                <span className="text-[10px] text-ink-subtle">M?dulo activo</span>
+                <span>Cobrar cuota</span>
               </Link>
             </Button>
             {client.phone ? (
@@ -213,7 +213,6 @@ export default function ClientDetailPage() {
                 <a href={whatsappUrl(client.phone, `Hola ${client.firstName}, te contacto de SF MOTOS.`)} target="_blank" rel="noopener noreferrer">
                   <MessageCircle className="h-4 w-4" />
                   <span>WhatsApp</span>
-                  <span className="text-[10px] text-ink-subtle">Apertura manual</span>
                 </a>
               </Button>
             ) : (
@@ -261,10 +260,10 @@ export default function ClientDetailPage() {
               <DataRow label="Nombre" value={client.firstName} />
               <DataRow label="Apellido" value={client.lastName} />
               <DataRow label="DNI" value={client.documentNumber} />
+              <DataRow label="Código interno del cliente (no es el acceso al portal)" value={client.publicCode} />
               <DataRow label="Teléfono" value={client.phone} />
               <DataRow label="Dirección" value={client.address} />
               <DataRow label="Correo" value={client.email ?? "—"} />
-              <DataRow label="Código interno" value={client.publicCode} />
               <DataRow label="Fecha de registro" value={formatDateTime(client.createdAt)} />
               {client.archivedAt && <DataRow label="Fecha de archivado" value={formatDateTime(client.archivedAt)} />}
             </dl>
@@ -282,7 +281,7 @@ export default function ClientDetailPage() {
             {!financialDataAvailable ? (
               <EmptyState
                 title="Sin datos financieros registrados"
-                description="Ventas, cobros y cuotas todavía no están implementados. No se muestran saldos demostrativos."
+                 description="Las ventas y los pagos de este cliente aparecerán aquí cuando los registres."
                 icon={<Info className="h-5 w-5" />}
               />
             ) : (
@@ -293,7 +292,7 @@ export default function ClientDetailPage() {
                 <div className="space-y-3">
                   {totalsByCurrency.map((t) => (
                     <div key={t.currency} className="rounded-lg border border-surface-border p-4">
-                      <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{t.currency}</p>
+                      <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{currencyLabel(t.currency)}</p>
                       <div className="grid grid-cols-2 gap-3 text-sm">
                         <SummaryCell label="Total abonado" value={formatMoney(t.totalPaid, t.currency)} />
                         <SummaryCell label="Saldo pendiente" value={formatMoney(t.pendingBalance, t.currency)} />
@@ -306,7 +305,7 @@ export default function ClientDetailPage() {
                 </div>
                 {totals && (
                   <p className="text-xs text-ink-subtle">
-                    Módulos financieros en desarrollo: las cifras reflejan únicamente operaciones cargadas en el sistema.
+                    Importes registrados para este cliente, separados por moneda.
                   </p>
                 )}
               </>
@@ -315,17 +314,18 @@ export default function ClientDetailPage() {
         </Card>
       </div>
 
+      <section aria-label="Historial de compras y pagos" className="space-y-4"><h2 className="text-lg font-semibold">Historial de compras y pagos</h2>
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Bike className="h-4 w-4 text-ink-muted" />Historial de motos adquiridas
+            <Bike className="h-4 w-4 text-ink-muted" />Motos del cliente
           </CardTitle>
         </CardHeader>
         <CardContent>
           {motorcycles.length === 0 ? (
             <EmptyState
               title="Sin motos registradas"
-              description="Este historial se completará cuando se implemente el módulo de ventas."
+              description="Las motos vendidas a este cliente aparecerán aquí."
             />
           ) : (
             <div className="space-y-2.5">
@@ -405,6 +405,7 @@ export default function ClientDetailPage() {
         </Card>
       </div>
 
+      </section>
       <ClientFormDialog
         open={editOpen}
         onOpenChange={setEditOpen}

@@ -23,6 +23,7 @@ import { SupplierFormDialog } from "@/components/suppliers/supplier-form-dialog"
 import { apiFetch } from "@/lib/api";
 import { useAdminAuth } from "@/components/auth/auth-provider";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/utils";
+import { currencyLabel } from "@/lib/display-labels";
 import type { SupplierDetailResponse, SupplierRow } from "@/types/entities";
 
 export default function SupplierDetailPage() {
@@ -137,16 +138,6 @@ export default function SupplierDetailPage() {
         )}
       </div>
 
-      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-        <p className="flex items-center gap-2 font-medium">
-          <Info className="h-4 w-4 shrink-0" />
-          Secciones financieras preparadas para etapas posteriores
-        </p>
-        <p className="mt-1 text-xs leading-5 text-amber-700">
-          La ficha ya está vinculada a compras y cuentas por pagar. Los pagos a proveedores y movimientos de caja todavía no se implementan, por lo que no se muestran importes ni deudas estimadas.
-        </p>
-      </div>
-
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader>
@@ -175,13 +166,13 @@ export default function SupplierDetailPage() {
             <CardDescription>Se calcula por moneda a partir de compras reales.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">{['ARS', 'USD'].map(currency => <div key={currency} className="rounded-lg border border-surface-border p-3 text-sm"><p className="font-semibold">{currency}</p><p>Comprado: {formatMoney(totalsByCurrency.find(t => t.currency === currency)?.totalPurchases || 0, currency)}</p><p>Abonado: {formatMoney(detail.totalPaidByCurrency.find(t => t.currency === currency)?.amount || 0, currency)}</p><p>Pendiente: {formatMoney(totalsByCurrency.find(t => t.currency === currency)?.pendingDebt || 0, currency)}</p></div>)}</div>
+            <div className="grid gap-3 sm:grid-cols-2">{['ARS', 'USD'].map(currency => <div key={currency} className="rounded-lg border border-surface-border p-3 text-sm"><p className="font-semibold">{currencyLabel(currency)}</p><p>Comprado: {formatMoney(totalsByCurrency.find(t => t.currency === currency)?.totalPurchases || 0, currency)}</p><p>Abonado: {formatMoney(detail.totalPaidByCurrency.find(t => t.currency === currency)?.amount || 0, currency)}</p><p>Pendiente: {formatMoney(totalsByCurrency.find(t => t.currency === currency)?.pendingDebt || 0, currency)}</p></div>)}</div>
             {totalsByCurrency.length > 0 && (
               <div className="space-y-2 rounded-lg border border-surface-border p-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">Datos reales registrados</p>
                 {totalsByCurrency.map((t) => (
                   <div key={t.currency} className="flex items-center justify-between gap-3 text-sm">
-                    <span className="text-ink-muted">Compras {t.currency}</span>
+                    <span className="text-ink-muted">Compras en {currencyLabel(t.currency)}</span>
                     <span className="font-medium text-ink">{formatMoney(t.totalPurchases, t.currency)}</span>
                   </div>
                 ))}
@@ -230,7 +221,7 @@ export default function SupplierDetailPage() {
             <CardTitle>Pagos realizados</CardTitle>
           </CardHeader>
           <CardContent>
-            {!paymentsMade.length ? <EmptyState title="Sin pagos registrados" description="Los pagos aparecerán al abonar las obligaciones del proveedor." /> : <div className="space-y-3">{paymentsMade.map(p => <div key={p.id} className="rounded-lg border p-3 text-sm"><p className="font-medium">{formatMoney(p.amount, p.currency)} · {p.description}</p><p className="text-ink-muted">{formatDate(p.paidAt)} · {p.accountName}</p><p className="break-all text-xs text-ink-subtle">Movimiento {p.id}</p></div>)}</div>}
+            {!paymentsMade.length ? <EmptyState title="Sin pagos registrados" description="Los pagos aparecerán al abonar las deudas con este proveedor." /> : <div className="space-y-3">{paymentsMade.map(p => <div key={p.id} className="rounded-xl bg-white p-3 text-sm"><p className="font-medium">{formatMoney(p.amount, p.currency)} · {p.description}</p><p className="text-ink-muted">{formatDate(p.paidAt)} · {p.accountName}</p></div>)}</div>}
           </CardContent>
         </Card>
 

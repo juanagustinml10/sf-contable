@@ -50,6 +50,8 @@ const PERMISSIONS = [
   { code: 'finance.payables.write', name: 'Gestionar cuentas por pagar', module: 'finance', description: 'Registrar deudas y pagos.' },
   { code: 'finance.checks.read', name: 'Ver cheques', module: 'finance', description: 'Ver cheques recibidos y emitidos.' },
   { code: 'finance.checks.write', name: 'Gestionar cheques', module: 'finance', description: 'Registrar y cambiar estados de cheques.' },
+  { code: 'finance.exchanges.read', name: 'Ver cambio de monedas', module: 'finance', description: 'Consultar operaciones cambiarias, cotizaciones históricas y su estado.' },
+  { code: 'finance.exchanges.write', name: 'Registrar cambio de monedas', module: 'finance', description: 'Registrar compras/ventas de moneda, transferencias propias y reversiones.' },
   { code: 'finance.cash_audits.read', name: 'Ver arqueos de caja', module: 'finance', description: 'Ver arqueos y diferencias de caja.' },
   { code: 'finance.cash_audits.write', name: 'Realizar arqueos de caja', module: 'finance', description: 'Registrar cierres y arqueos de caja.' },
   { code: 'config.read', name: 'Ver configuración', module: 'config', description: 'Ver configuración del sistema.' },
@@ -78,6 +80,7 @@ const ROLES: Array<{ code: string; name: string; description: string; permission
       'finance.movements.read', 'finance.movements.write',
       'finance.payables.read', 'finance.payables.write',
       'finance.checks.read', 'finance.checks.write',
+      'finance.exchanges.read', 'finance.exchanges.write',
       'finance.cash_audits.read', 'finance.cash_audits.write',
     ],
   },
@@ -85,7 +88,7 @@ const ROLES: Array<{ code: string; name: string; description: string; permission
     code: 'CONSULTA',
     name: 'Consulta',
     description: 'Acceso de solo lectura a los módulos autorizados.',
-    permissions: ['dashboard.read', 'clients.read', 'suppliers.read', 'motorcycles.read', 'sales.read', 'finance.read', 'finance.accounts.read', 'finance.movements.read', 'finance.payables.read', 'finance.checks.read', 'finance.cash_audits.read'],
+    permissions: ['dashboard.read', 'clients.read', 'suppliers.read', 'motorcycles.read', 'sales.read', 'finance.read', 'finance.accounts.read', 'finance.movements.read', 'finance.payables.read', 'finance.checks.read', 'finance.exchanges.read', 'finance.cash_audits.read'],
   },
 ];
 

@@ -25,6 +25,7 @@ import { apiFetch } from "@/lib/api";
 import { useAdminAuth } from "@/components/auth/auth-provider";
 import { formatDate } from "@/lib/utils";
 import type { ClientRow, Paginated } from "@/types/entities";
+import { useQuickAction } from '@/lib/use-quick-action';
 
 export default function ClientesPage() {
   const { can } = useAdminAuth();
@@ -35,6 +36,7 @@ export default function ClientesPage() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  useQuickAction('nuevo', () => setFormOpen(true), canWrite);
   const [generatedCode, setGeneratedCode] = useState<{ client: string; code: string } | null>(null);
 
   const [search, setSearch] = useState("");
@@ -260,7 +262,6 @@ export default function ClientesPage() {
                           <Link href={`/clientes/${c.id}`} className="font-medium text-ink hover:text-brand">
                             {c.lastName}, {c.firstName}
                           </Link>
-                          <p className="text-xs text-ink-subtle">{c.publicCode}</p>
                         </td>
                         <td className="py-3 pr-4 text-ink-muted whitespace-nowrap">{c.documentNumber}</td>
                         <td className="py-3 pr-4 text-ink-muted">

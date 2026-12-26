@@ -28,7 +28,7 @@ export function Brand({ href = "/dashboard", showTagline = true, compact = false
         </p>
         {showTagline && (
           <p className="truncate text-[11px] leading-4 text-ink-muted">
-            Intelligence · Gestión empresarial
+            Gestión de la agencia
           </p>
         )}
       </div>
