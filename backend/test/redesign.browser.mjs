@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { startBrowserFrontend } from './browser-frontend.mjs';
 
 if (new URL(process.env.DATABASE_URL || 'postgresql://localhost/unsafe').pathname !== '/sf_motos_intelligence_test') throw new Error('Usar npm run test:browser con base aislada.');
 const frontend = fileURLToPath(new URL('../../frontend/', import.meta.url));
@@ -38,7 +39,7 @@ async function fit(target, label) {
 test.before(async () => {
   screenshots = await mkdtemp('C:\\Users\\Agustin\\AppData\\Local\\Temp\\opencode\\sf-motos-redesign-');
   console.log(`Capturas de revisión: ${screenshots}`);
-  server = spawn(process.execPath, [resolve(frontend, 'node_modules/next/dist/bin/next'), 'dev', '--port', '3003'], { cwd: frontend, env: { ...process.env, NEXT_DIST_DIR: '.next-e2e', BACKEND_API_URL: process.env.TEST_API_BASE.replace(/\/api$/, '') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  server = startBrowserFrontend(frontend);
   server.stdout.on('data', c => { logs += c; }); server.stderr.on('data', c => { logs += c; });
   let ready = false;
   for (let i = 0; i < 120; i++) { if (server.exitCode !== null) throw new Error(logs); try { if ((await fetch(`${origin}/acceso`)).ok) { ready = true; break; } } catch {} await new Promise(r => setTimeout(r, 500)); }
@@ -64,7 +65,7 @@ test('Rediseño: siete secciones, barra inferior y permisos conservados', async 
   const bottom = page.getByRole('navigation', { name: 'Navegación móvil' }); await expect(bottom).toBeVisible(); await expect(bottom.getByRole('link')).toHaveText(['Inicio', 'Clientes', 'Motos', 'Ventas']);
   await bottom.getByRole('button', { name: 'Más secciones' }).click(); await expect(page.getByRole('dialog').getByRole('navigation', { name: 'Navegación principal' }).getByRole('link')).toHaveCount(7);
   await page.getByRole('dialog').getByRole('link', { name: 'Finanzas', exact: true }).click(); await expect(page.locator('main h1')).toHaveText('Caja y bancos');
-  await expect(page.getByRole('combobox', { name: 'Sección de Finanzas' })).toContainText('Arqueos');
+  await expect(page.getByRole('navigation', { name: 'Opciones de Finanzas', exact: true }).getByRole('link', { name: 'Arqueos', exact: true })).toBeVisible();
   await fit(page, 'Menú 320');
 });
 
@@ -75,6 +76,39 @@ test('Rediseño: Inicio tiene solo cuatro indicadores y no inventa ganancia neta
   await expect(metrics.getByText('No disponible', { exact: true })).toBeVisible(); await expect(page.getByText('Datos de demostración')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Acciones frecuentes' }).getByRole('link')).toHaveCount(5);
 });
+
+test('Navegación contextual: iconos, identidad SF, ubicación, selección y scroll independiente en cuatro anchos', async () => {
+  const routes = [
+    ['/motos', 'Motos', 'Disponibles'], ['/motos?estado=SOLD', 'Motos', 'Vendidas'], ['/motos?estado=ALL', 'Motos', 'Todas las motos'],
+    ['/ventas', 'Ventas y cobranzas', 'Ventas'], ['/cuotas-cobranzas?estado=OVERDUE', 'Ventas y cobranzas', 'Cuotas vencidas'],
+    ['/caja-bancos', 'Finanzas', 'Caja y bancos'], ['/conciliacion', 'Finanzas', 'Revisar operaciones anteriores'],
+    ['/reportes', 'Reportes', 'Resumen'], ['/usuarios', 'Configuración', 'Usuarios y permisos'],
+  ];
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 960 });
+    for (const [route, section, active] of routes) {
+      await navigate(route);
+      const nav = page.getByRole('navigation', { name: `Opciones de ${section}`, exact: true }); await expect(nav).toBeVisible();
+      await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
+      await expect(nav.getByRole('link', { name: active, exact: true })).toHaveAttribute('aria-current', 'page');
+      assert.equal(await nav.locator('a svg').count(), await nav.getByRole('link').count(), 'Un icono por acceso');
+      const headingBox = await page.locator('main h1').boundingBox(), navBox = await nav.boundingBox();
+      assert.ok(navBox.y >= headingBox.y + headingBox.height, 'Navegación debajo del título');
+      const colors = await nav.locator('[aria-current="page"]').evaluate(el => ({ bg: getComputedStyle(el).backgroundColor, text: getComputedStyle(el).color }));
+      assert.equal(colors.bg, 'rgb(200, 30, 30)'); assert.equal(colors.text, 'rgb(255, 255, 255)');
+      const strip = nav.locator('.module-tabs__scroll');
+      const visible = await strip.evaluate(el => { const a = el.querySelector('[aria-current="page"]').getBoundingClientRect(), b = el.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; });
+      assert.ok(visible, 'Pestaña activa dentro de la franja, incluso al final de Finanzas');
+      if (width === 320 && section === 'Finanzas') assert.ok(await strip.evaluate(el => el.scrollWidth > el.clientWidth), 'Scroll horizontal dentro del componente');
+      await fit(page, `Pestañas ${route} ${width}`);
+      if (['/motos', '/ventas', '/caja-bancos', '/reportes', '/usuarios'].includes(route)) await page.screenshot({ path: resolve(screenshots, `tabs-${width}-${section.replaceAll(' ', '-')}.png`), fullPage: true });
+    }
+  }
+  await navigate('/motos'); await expect(page.getByText('Tus motos, una por una.', { exact: false })).toHaveCount(0);
+  const nav = page.getByRole('navigation', { name: 'Opciones de Motos', exact: true });
+  await nav.getByRole('link', { name: 'Vendidas', exact: true }).focus(); await expect(nav.getByRole('link', { name: 'Vendidas', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter'); await page.waitForURL('**/motos?estado=SOLD'); await expect(nav.getByRole('link', { name: 'Vendidas', exact: true })).toHaveAttribute('aria-current', 'page');
+}, { timeout: 240000 });
 
 test('Recuperación: indicadores y gráfico coinciden con la API real, período y monedas funcionales', async () => {
   await navigate('/dashboard');

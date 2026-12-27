@@ -31,7 +31,7 @@ export async function apiFetch<T>(
   }
 
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
-    const csrf = getCookie("sfm_csrf") || getCookie("sfm_csrf_client");
+    const csrf = path.startsWith('/client-auth/') ? getCookie('sfm_csrf_client') : getCookie('sfm_csrf');
     if (csrf) headers.set("x-csrf-token", csrf);
   }
 

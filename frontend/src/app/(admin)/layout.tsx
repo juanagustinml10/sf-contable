@@ -3,7 +3,6 @@ import { AdminHeader } from "@/components/layout/admin-header";
 import { AdminGuard, AdminPermissionGuard } from "@/components/auth/route-guards";
 import { Suspense } from 'react';
 import { MobileNavigation } from '@/components/layout/mobile-navigation';
-import { SectionTabs } from '@/components/layout/section-tabs';
 
 export default function AdminLayout({
   children,
@@ -22,7 +21,7 @@ export default function AdminLayout({
           {/* Contenido */}
           <div className="min-w-0 lg:pl-[232px]">
             <AdminHeader />
-            <main className="page-container"><Suspense fallback={<p role="status" className="text-sm text-ink-muted">Cargando…</p>}><SectionTabs />{children}</Suspense></main>
+            <main className="page-container"><Suspense fallback={<p role="status" className="text-sm text-ink-muted">Cargando…</p>}>{children}</Suspense></main>
             <MobileNavigation />
           </div>
         </div>

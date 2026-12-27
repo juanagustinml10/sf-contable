@@ -1,4 +1,5 @@
 "use client";
+import { ModuleHeader } from '@/components/layout/module-header';
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -23,7 +24,7 @@ export default function ReportesPage() {
     ['Clientes', '/clientes', 'clients.read'], ['Motos', '/motos', 'motorcycles.read'], ['Ventas', '/ventas', 'sales.read'],
     ['Cuotas y cobranzas', '/cuotas-cobranzas', 'finance.read'], ['Caja y bancos', '/caja-bancos', 'finance.accounts.read'], ['Deudas de la agencia', '/cuentas-por-pagar', 'finance.payables.read'],
   ];
-  return <div className="space-y-6"><div><h1>Reportes</h1><p className="mt-2 text-sm text-ink-muted">Indicadores reales, sin mezclar pesos y dólares. El flujo responde al período; los saldos muestran la situación actual.</p></div>
+  return <div className="space-y-6"><ModuleHeader title="Reportes" description="El flujo responde al período; los saldos muestran la situación actual." />
     <form className="grid gap-3 rounded-2xl bg-surface-alt p-4 sm:grid-cols-3 sm:items-end" onSubmit={e => { e.preventDefault(); setPeriod(new URLSearchParams({ dateFrom: dates.from, dateTo: dates.to }).toString()); }}><label className="min-w-0 space-y-1 text-sm">Desde<Input aria-label="Desde" type="date" required value={dates.from} onChange={e => setDates(d => ({ ...d, from: e.target.value }))} /></label><label className="min-w-0 space-y-1 text-sm">Hasta<Input aria-label="Hasta" type="date" min={dates.from} required value={dates.to} onChange={e => setDates(d => ({ ...d, to: e.target.value }))} /></label><Button disabled={loading}>Ver resumen</Button></form>
     {data?.warnings.length ? <StatusMessage type="error" message={data.warnings[0]} /> : null}
     <div className="grid min-w-0 gap-5 xl:grid-cols-2">{['ARS', 'USD'].map(currency => <section key={currency} className="min-w-0 rounded-2xl border border-surface-border/60 p-4 sm:p-5"><h2 className="mb-4 text-lg font-semibold">{currencyLabel(currency)} · {currency}</h2><dl className="grid gap-3 sm:grid-cols-2">{[

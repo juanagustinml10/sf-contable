@@ -205,11 +205,8 @@ test('5. Portal: datos reales, aislamiento absoluto y secciones sin saldos demos
 
   const meA = await req('/client-auth/me', { cookies: cookieA });
   assert.equal(meA.status, 200);
-  assert.equal(meA.data.client.id, clientA.id);
-  assert.equal(meA.data.client.documentNumber, clientA.documentNumber);
-  assert.equal(meA.data.client.phone, '1199998888');
-  assert.equal(meA.data.client.address, 'Nueva Dirección 987');
-  assert.ok(meA.data.client.createdAt);
+  assert.equal(meA.data.client.firstName, clientA.firstName);
+  for (const field of ['id', 'publicCode', 'documentNumber', 'phone', 'address', 'createdAt']) assert.equal(meA.data.client[field], undefined); // Etapa 9: least data required by the portal.
   assert.equal(meA.data.client.accessCode, undefined);
   assert.equal(JSON.stringify(meA.data).includes(codeA), false);
 
@@ -226,8 +223,9 @@ test('5. Portal: datos reales, aislamiento absoluto y secciones sin saldos demos
   assert.equal(loginB.status, 201);
   const cookieB = `sfm_client_session=${loginB.cookies['sfm_client_session']}; sfm_csrf_client=${loginB.cookies['sfm_csrf_client']}`;
   const meB = await req('/client-auth/me', { cookies: cookieB });
-  assert.equal(meB.data.client.id, clientB.id);
-  assert.notEqual(meB.data.client.documentNumber, clientA.documentNumber);
+  assert.equal(meB.data.client.firstName, clientB.firstName);
+  assert.equal(meB.data.client.id, undefined);
+  assert.ok(!JSON.stringify(meB.data).includes(clientA.documentNumber));
 
   // Sesión de cliente no sirve para endpoints admin y viceversa
   assert.equal((await req('/clients', { cookies: cookieA })).status, 401);

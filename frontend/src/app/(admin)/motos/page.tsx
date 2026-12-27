@@ -1,4 +1,5 @@
 "use client";
+import { ModuleHeader } from '@/components/layout/module-header';
 import { useSearchParams } from 'next/navigation';
 import { useQuickAction } from '@/lib/use-quick-action';
 
@@ -141,27 +142,18 @@ export default function MotosPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">Motos</h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            Tus motos, una por una. Consultá disponibilidad, precios y costos.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+      <ModuleHeader title="Motos" activeQuery={{ estado: status }} actions={<>
           <Button variant="outline" size="icon" onClick={load} aria-label="Recargar" className="min-h-10 min-w-10">
             <RefreshCw className="h-4 w-4" />
           </Button>
           {canWrite && (
             <Button
               onClick={() => { setEditing(null); setFormOpen(true); }}
-              className="flex-1 sm:flex-none"
             >
               <Plus className="h-4 w-4" />Ingresar moto
             </Button>
           )}
-        </div>
-      </div>
+      </>} />
 
       {notice && <StatusMessage type={notice.type} message={notice.message} onClose={() => setNotice(null)} />}
 

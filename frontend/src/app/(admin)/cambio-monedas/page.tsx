@@ -1,4 +1,5 @@
 "use client";
+import { ModuleHeader } from '@/components/layout/module-header';
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -86,7 +87,7 @@ export default function CambioMonedasPage() {
   const accountSelect = (key: "fromAccountId" | "toAccountId" | "feeAccountId", label: string, choices = liquid) => <div className="space-y-2"><Label htmlFor={key}>{label}</Label><select id={key} required className={selectClass} value={form[key]} onChange={e => update(key, e.target.value)}><option value="">Elegir cuenta</option>{choices.map(a => <option key={a.id} value={a.id}>{a.name} · {a.currency} · {a.type === "CASH" ? "Efectivo" : "Transferencia"}</option>)}</select></div>;
   const field = (key: keyof ReturnType<typeof initial>, label: string, type = "text", required = false) => <div className="space-y-2"><Label htmlFor={key}>{label}</Label><Input id={key} type={type} required={required} value={form[key]} min={type === "number" ? "0.01" : undefined} step={key === "referenceRate" ? "0.000001" : "0.01"} max={type === "date" && key === "occurredAt" ? today() : undefined} onChange={e => update(key, e.target.value)} /></div>;
   return <div className="space-y-6">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold">Cambio de monedas</h1><p className="text-sm text-slate-500">Pesos y dólares, con cuentas y cotizaciones manuales.</p></div>{writable && <Button disabled={!configured || loading} onClick={() => { setForm(initial()); setPreview(null); replay.current = null; setOpen(true); }}><Plus className="mr-2 h-4 w-4" />Nueva operación</Button>}</div>
+    <ModuleHeader title="Cambio de monedas" actions={writable && <Button disabled={!configured || loading} onClick={() => { setForm(initial()); setPreview(null); replay.current = null; setOpen(true); }}><Plus className="h-4 w-4" />Nueva operación</Button>} />
     {notice && <StatusMessage {...notice} />}
     {!loading && !configured && <Card><CardContent className="space-y-2 p-5"><h2 className="font-semibold">Configuración previa necesaria</h2><p className="text-sm text-slate-600">Configurá las cuentas reales de efectivo o banco y sus saldos conciliados antes de operar. Para cambios necesitás cuentas en pesos y dólares. No se crean cuentas ni movimientos automáticamente.</p><Link className="text-sm underline" href="/caja-bancos">Ir a Caja y bancos</Link></CardContent></Card>}
     <Card><CardContent className="space-y-4 p-4 sm:p-6">

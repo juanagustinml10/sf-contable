@@ -1,4 +1,5 @@
 "use client";
+import { ModuleHeader } from '@/components/layout/module-header';
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -229,16 +230,13 @@ export function FinanceWorkspace({ section, view }: { section: Section; view?: '
   const auditsPanel = <section className="space-y-4"><h2 className="text-base font-semibold">Arqueos y cierres de caja</h2><div className="grid gap-4 lg:grid-cols-2">{!audits.length && <p className="text-sm text-ink-muted">Sin arqueos registrados.</p>}{audits.map(a => <div key={a.id} className="space-y-3 rounded-2xl bg-surface-alt p-5 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong>{a.account.name} ({a.account.currency})</strong><Status status={a.status} /></div><p className="text-xs text-ink-muted">{formatDateTime(a.createdAt)} · {a.createdBy?.name}</p><div className="grid grid-cols-2 gap-3">{[['Saldo inicial', a.openingBalance], ['Ingresos', a.periodIncome], ['Egresos', a.periodExpense], ['Saldo esperado', a.expectedBalance], ['Importe contado', a.status === 'OPEN' ? null : a.countedBalance], ['Diferencia', a.status === 'OPEN' ? null : a.difference]].map(([label, value]) => <p key={label} className="min-w-0 break-words">{label}<br /><strong>{value == null ? 'Pendiente de conteo' : money(value, a.account.currency)}</strong></p>)}</div>{a.status !== 'OPEN' && <p className={`rounded-xl p-3 font-semibold ${Number(a.difference) < 0 ? 'bg-red-50 text-red-800' : Number(a.difference) > 0 ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>{Number(a.difference) < 0 ? 'Faltante' : Number(a.difference) > 0 ? 'Sobrante' : 'Sin diferencias'} · {money(a.difference, a.account.currency)}</p>}{a.notes && <AdditionalInfo><p>{a.notes}</p></AdditionalInfo>}{a.status === 'OPEN' && can('finance.cash_audits.write') && <Button onClick={() => open({ title: 'Cerrar caja', description: 'Contá el dinero. Las diferencias se guardan sin cambiar el saldo.', endpoint: `/finance/cash-audits/${a.id}/close`, values: { countedBalance: '', notes: '' }, fields: [{ key: 'countedBalance', label: 'Dinero contado', type: 'number' }, { key: 'notes', label: 'Observaciones', optional: true }] })}>Confirmar cierre</Button>}</div>)}</div></section>;
 
   return <div className="space-y-6">
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div><h1 className="text-2xl font-semibold text-ink">{isAudits ? 'Arqueos' : titles[section]}</h1><p className="mt-1 text-sm text-ink-muted">{isAudits ? 'Abrí tu caja, contá el dinero y cerrá el día.' : 'Tu dinero, organizado por cuenta y moneda.'}</p></div>
-      <div className="flex flex-wrap gap-2">
+    <ModuleHeader title={isAudits ? 'Arqueos' : titles[section]} actions={<>
         <Button variant="secondary" onClick={load} disabled={loading}><RefreshCw className="h-4 w-4" /> Actualizar</Button>
         {section === "accounts" && !isAudits && can("finance.movements.write") && <Button variant="secondary" onClick={newTransfer}>Transferir</Button>}
         {section === 'accounts' && !isAudits && can('finance.movements.write') && <><Button variant="outline" onClick={newIncome}>Registrar ingreso</Button><Button variant="outline" onClick={newMovement}>Registrar gasto</Button></>}
         {section === 'movements' && can('finance.movements.write') && <Button variant="outline" onClick={newIncome}>Registrar ingreso</Button>}
         {!isAudits && can(`finance.${section}.write`) && <Button onClick={{ accounts: newAccount, movements: newMovement, payables: newPayable, checks: newCheck }[section]}><Plus className="h-4 w-4" />{{ accounts: "Nueva cuenta", movements: "Registrar gasto", payables: "Nueva deuda", checks: "Nuevo cheque" }[section]}</Button>}
-      </div>
-    </div>
+    </>} />
     {notice && <StatusMessage type={notice.type} message={notice.message} />}
     <details className="additional-info" open><summary>Buscar y filtrar</summary><div className="grid gap-3 py-3 sm:grid-cols-2 lg:grid-cols-4">
       {section !== "accounts" && filterField("q", "Buscar")}

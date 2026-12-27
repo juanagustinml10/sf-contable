@@ -1,225 +1,84 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import Image from "next/image";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, FileText, CalendarClock, CheckCircle2, LogOut, DollarSign } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { StatusMessage } from "@/components/shared/status-message";
-import { EmptyState } from "@/components/shared/empty-state";
-import { formatDate, formatDateTime, formatMoney } from "@/lib/utils";
-import { ClientGuard } from "@/components/auth/route-guards";
-import { useClientAuth } from "@/components/auth/auth-provider";
-import { apiFetch } from "@/lib/api";
-import type { ClientPortalSummary, ClientSessionInfo } from "@/types/auth";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
+import { useRouter } from 'next/navigation';
+import { ArrowDownToLine, ArrowUpRight, Bike, CalendarDays, Check, ChevronRight, FileText, LogOut, MessageCircle, RefreshCw, Wallet } from 'lucide-react';
+import { ClientGuard } from '@/components/auth/route-guards';
+import { useClientAuth } from '@/components/auth/auth-provider';
+import { ApiError, apiFetch } from '@/lib/api';
+import { formatDate, formatDateTime, formatMoney } from '@/lib/utils';
+import type { ClientPortalSummary } from '@/types/auth';
+
+const states: Record<string, string> = { PAID: 'Pagada', PENDING: 'Pendiente', PARTIALLY_PAID: 'Parcialmente pagada', OVERDUE: 'Vencida', CANCELED: 'Anulada', CONFIRMED: 'Confirmado', PENDING_COLLECTION: 'Pendiente de acreditación', VOIDED: 'Revertido', CANCELLED: 'Operación anulada' };
+const methods: Record<string, string> = { CASH: 'Efectivo', BANK_TRANSFER: 'Transferencia', BANK_DEBIT: 'Débito bancario', CARD: 'Tarjeta', CHECK: 'Cheque', OTHER: 'Otro medio' };
+const tabs = [{ id: 'overview', text: 'Resumen', icon: Wallet }, { id: 'bikes', text: 'Mis motos', icon: Bike }, { id: 'installments', text: 'Cuotas', icon: CalendarDays }, { id: 'payments', text: 'Pagos', icon: FileText }] as const;
+type Tab = typeof tabs[number]['id'];
+const money = (n: number, currency: string) => formatMoney(n, currency, 2);
+const surface = 'rounded-3xl border border-slate-200/70 bg-white p-5 shadow-sm sm:p-6';
+
+function Status({ value, overdue = false }: { value: string; overdue?: boolean }) {
+  const color = value === 'PAID' || value === 'CONFIRMED' ? 'bg-emerald-50 text-emerald-800' : overdue || value === 'OVERDUE' ? 'bg-red-50 text-red-800' : ['VOIDED', 'CANCELED', 'CANCELLED'].includes(value) ? 'bg-slate-100 text-slate-600' : 'bg-amber-50 text-amber-900';
+  return <span className={`inline-flex flex-wrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${color}`}>{states[value] || value}{overdue && value === 'PARTIALLY_PAID' ? ' · Vencida' : ''}</span>;
+}
 
 function PortalContent() {
-  const router = useRouter();
   const { client, logout } = useClientAuth();
-  const [me, setMe] = useState<ClientSessionInfo | null>(client);
+  const router = useRouter();
   const [summary, setSummary] = useState<ClientPortalSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<Tab>('overview');
+  const [operation, setOperation] = useState('');
   const [error, setError] = useState<string | null>(null);
-
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const request = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
+    if (request.current) return;
+    const controller = new AbortController(); request.current = controller; setBusy(true);
     try {
-      const [meData, summaryData] = await Promise.all([
-        apiFetch<{ client: ClientSessionInfo }>("/client-auth/me"),
-        apiFetch<ClientPortalSummary>("/client-auth/summary"),
-      ]);
-      setMe(meData.client);
-      setSummary(summaryData);
+      const data = await apiFetch<ClientPortalSummary>('/client-auth/summary', { signal: controller.signal });
+      setSummary(data); setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo cargar la información de tu cuenta.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  async function handleLogout() {
-    await logout();
-    router.replace("/acceso?modo=cliente");
+      if (controller.signal.aborted) return;
+      if (e instanceof ApiError && e.status === 401) { setSummary(null); router.replace('/acceso?modo=cliente'); }
+      else setError(e instanceof Error ? e.message : 'No pudimos actualizar tu cuenta.');
+    } finally { if (!controller.signal.aborted) { setLoading(false); setBusy(false); } request.current = null; }
+  }, [router]);
+  useEffect(() => {
+    void load();
+    const refresh = () => { if (document.visibilityState === 'visible') void load(); };
+    const timer = window.setInterval(refresh, 20000);
+    window.addEventListener('focus', refresh); document.addEventListener('visibilitychange', refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); request.current?.abort(); request.current = null; };
+  }, [load]);
+  async function exit() {
+    try { await logout(); setSummary(null); router.replace('/acceso?modo=cliente'); }
+    catch { setError('No se pudo cerrar la sesión. Intentá nuevamente.'); }
   }
-
-  const info = me ?? client;
-  const ops = summary?.sections.operations ?? [];
-  const installments = summary?.sections.installments ?? [];
-  const payments = summary?.sections.payments ?? [];
-  const debts = summary?.sections.debts ?? [];
-
-  return (
-    <div className="min-h-screen bg-[#F7F8FA]">
-      <header className="border-b border-surface-border bg-white">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="relative h-10 w-10 overflow-hidden rounded-lg border border-surface-border bg-white">
-              <Image src="/logo-sf-motos.jpeg" alt="SF MOTOS" fill className="object-contain p-0.5" sizes="40px" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-ink">SF MOTOS</p>
-              <p className="text-[11px] text-ink-muted">Portal de clientes</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Link href="/acceso" className="hidden items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-muted hover:bg-gray-50 hover:text-ink sm:inline-flex">
-              <ArrowLeft className="h-4 w-4" />
-              Inicio
-            </Link>
-            <Button variant="outline" size="sm" onClick={handleLogout} className="min-h-10">
-              <LogOut className="h-4 w-4" />
-              Salir
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        {error && <StatusMessage type="error" message={error} />}
-
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">
-            Hola, {info?.firstName} {info?.lastName}
-          </h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            Código de cliente {info?.publicCode} · Registrado el {info ? formatDateTime(info.createdAt) : "—"}
-          </p>
-        </div>
-
-        <Card>
-          <CardHeader><CardTitle>Mis datos</CardTitle></CardHeader>
-          <CardContent>
-            <dl className="divide-y divide-surface-border text-sm">
-              <DataRow label="Nombre" value={info?.firstName ?? "—"} />
-              <DataRow label="Apellido" value={info?.lastName ?? "—"} />
-              <DataRow label="DNI" value={info?.documentNumber ?? "—"} />
-              <DataRow label="Teléfono" value={info?.phone ?? "—"} />
-              <DataRow label="Dirección" value={info?.address ?? "—"} />
-            </dl>
-          </CardContent>
-        </Card>
-
-        <div className="grid gap-5 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base"><FileText className="h-4 w-4 text-ink-muted" />Operaciones</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {loading ? <p className="py-6 text-center text-sm text-ink-muted">Cargando…</p> : ops.length ? (
-                <div className="space-y-2.5">
-                  {ops.map((op) => (
-                    <div key={op.id} className="rounded-lg border border-surface-border p-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-ink">{op.saleNumber} · {op.motorcycle ? `${op.motorcycle.brand} ${op.motorcycle.model}` : "Moto"}</p>
-                          <p className="text-xs text-ink-muted">{formatDate(op.saleDate)} · {op.type === "CASH" ? "Contado" : "Financiado"}</p>
-                        </div>
-                        <Badge variant={op.balance <= 0 ? "success" : "warning"}>{op.balance <= 0 ? "Pagada" : "Con saldo"}</Badge>
-                      </div>
-                      <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
-                        <div><p className="text-ink-muted">Total</p><p className="font-medium text-ink">{formatMoney(op.finalPrice, op.currency)}</p></div>
-                        <div><p className="text-ink-muted">Abonado</p><p className="font-medium text-ink">{formatMoney(op.totalPaid, op.currency)}</p></div>
-                        <div><p className="text-ink-muted">Saldo</p><p className="font-medium text-ink">{formatMoney(op.balance, op.currency)}</p></div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <EmptyState title="Todavía no hay operaciones" description="Cuando se registre una compra a tu nombre, aparecerá aquí." />
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base"><CalendarClock className="h-4 w-4 text-ink-muted" />Cuotas y vencimientos</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {loading ? <p className="py-6 text-center text-sm text-ink-muted">Cargando…</p> : installments.length ? (
-                <div className="space-y-2.5">
-                  {installments.slice(0, 8).map((inst) => (
-                    <div key={inst.id} className="flex items-center justify-between gap-3 rounded-lg border border-surface-border p-3">
-                      <div>
-                        <p className="text-sm font-medium text-ink">Cuota {inst.number} · {inst.saleNumber}</p>
-                        <p className="text-xs text-ink-muted">Vence {formatDate(inst.dueDate)}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-sm font-semibold text-ink">{formatMoney(inst.balance, inst.currency)}</p>
-                        <p className="text-[11px] text-ink-muted">{inst.status === "PAID" ? "Pagada" : inst.status === "PARTIALLY_PAID" ? "Parcial" : inst.status === "OVERDUE" ? "Vencida" : "Pendiente"}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <EmptyState title="Sin cuotas" description="Las cuotas y vencimientos se mostrarán cuando tengas una financiación." icon={<CheckCircle2 className="h-5 w-5" />} />
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle className="flex items-center gap-2 text-base"><DollarSign className="h-4 w-4 text-ink-muted" />Pagos</CardTitle></CardHeader>
-            <CardContent>
-              {loading ? <p className="py-6 text-center text-sm text-ink-muted">Cargando…</p> : payments.length ? (
-                <div className="space-y-2.5">
-                  {payments.map((pay) => (
-                    <div key={pay.id} className="flex items-center justify-between gap-3 rounded-lg border border-surface-border p-3">
-                      <div>
-                        <p className="text-sm font-medium text-ink">{pay.receiptNumber} {pay.sale?.saleNumber ? `· ${pay.sale.saleNumber}` : ""}</p>
-                        <p className="text-xs text-ink-muted">{formatDate(pay.paidAt)} · {pay.status === "PENDING_COLLECTION" ? "Pendiente de acreditación" : "Acreditado"}</p>
-                      </div>
-                      <p className="text-sm font-semibold text-ink">{formatMoney(pay.amount, pay.currency)}</p>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <EmptyState title="Sin pagos registrados" description="Los pagos aparecerán aquí cuando se registren." />
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle className="text-base">Deudas y saldos</CardTitle></CardHeader>
-            <CardContent>
-              {loading ? <p className="py-6 text-center text-sm text-ink-muted">Cargando…</p> : debts.length ? (
-                <div className="space-y-2.5">
-                  {debts.map((d) => (
-                    <div key={d.installmentId} className="flex items-center justify-between gap-3 rounded-lg border border-surface-border p-3">
-                      <div>
-                        <p className="text-sm font-medium text-ink">{d.saleNumber} · Cuota {d.number}</p>
-                        <p className="text-xs text-ink-muted">Vence {formatDate(d.dueDate)}</p>
-                      </div>
-                      <p className="text-sm font-semibold text-ink">{formatMoney(d.balance, d.currency)}</p>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <EmptyState title="Sin deudas pendientes" description="No tenés cuotas pendientes al día de hoy." icon={<CheckCircle2 className="h-5 w-5" />} />
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      </main>
-    </div>
-  );
+  const ops = summary?.sections.operations || [];
+  const installments = (summary?.sections.installments || []).filter(i => !operation || i.operationId === operation);
+  const payments = (summary?.sections.payments || []).filter(p => !operation || p.operationId === operation);
+  const chooseOperation = (id: string, next: Tab) => { setOperation(id); setTab(next); };
+  const filter = ops.length > 1 && <div className="mb-4"><label htmlFor="portal-operation" className="mb-2 block text-xs font-semibold text-slate-600">Compra</label><select id="portal-operation" className="min-h-11 w-full min-w-0 max-w-full rounded-xl border border-slate-200 bg-white px-3 text-sm" value={operation} onChange={e => setOperation(e.target.value)}><option value="">Todas mis compras</option>{ops.map((o, i) => <option key={o.id} value={o.id}>{o.motorcycle.brand} {o.motorcycle.model} · {formatDate(o.saleDate)} · Compra {i + 1}</option>)}</select></div>;
+  return <div className="client-portal min-h-screen bg-[#f5f5f3] text-slate-900">
+    <header className="border-b border-slate-200/60 bg-white"><div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6"><div className="flex min-w-0 items-center gap-3"><Image src="/logo-sf-motos.jpeg" width={48} height={48} alt="SF MOTOS" className="rounded-xl object-contain" priority /><div><p className="text-sm font-bold tracking-wide">SF MOTOS</p><p className="text-[11px] text-slate-500">Tu espacio, tu cuenta.</p></div></div><button onClick={() => void exit()} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100"><LogOut size={16} aria-hidden="true" />Salir</button></div></header>
+    <main className="mx-auto max-w-5xl space-y-5 px-4 pb-10 pt-7 sm:space-y-6 sm:px-6 sm:pt-9">
+      <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="mb-1 text-[11px] font-bold uppercase tracking-[.18em] text-brand">Mi estado de cuenta</p><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Hola, {client?.firstName} <span className="font-normal">{client?.lastName}</span></h1></div><button aria-label="Actualizar estado de cuenta" disabled={busy} onClick={() => void load()} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 disabled:opacity-50"><RefreshCw size={17} className={busy ? 'animate-spin' : ''} /></button></div>
+      {error && <div role="alert" className="rounded-2xl border border-red-100 bg-red-50 p-4 text-sm text-red-800">{error}{summary && <p className="mt-1 text-xs">Estás viendo la última información recibida. Volvé a actualizar.</p>}</div>}
+      {loading ? <div role="status" className={`${surface} py-12 text-center text-sm text-slate-500`}>Estamos consultando tu cuenta…</div> : !summary ? <div className={surface}><p>No pudimos cargar tu cuenta.</p><button className="mt-3 min-h-11 text-sm font-semibold text-brand" onClick={() => void load()}>Volver a intentar</button></div> : <>
+        {!ops.length ? <section className={`${surface} py-12 text-center`}><div className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-2xl bg-red-50 text-brand"><Bike size={30} /></div><h2 className="text-xl font-semibold">Tu próxima historia empieza acá</h2><p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-slate-500">Todavía no tenés operaciones registradas. Cuando adquieras tu moto, vas a encontrar acá todos los detalles de tu cuenta.</p></section> : <>
+          <nav aria-label="Secciones de mi cuenta" className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/60 bg-white p-1.5">{tabs.map(t => <button key={t.id} aria-pressed={tab === t.id} onClick={() => setTab(t.id)} className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[11px] font-semibold transition-colors sm:flex-row sm:gap-2 sm:text-sm ${tab === t.id ? 'bg-brand text-white shadow-sm' : 'text-slate-500 hover:bg-slate-50'}`}><t.icon size={17} aria-hidden="true" />{t.text}</button>)}</nav>
+          {tab === 'overview' && <div className="space-y-5"><section aria-label="Resumen de mi cuenta" className="grid gap-4 lg:grid-cols-2">{summary.totals.map(t => <article key={t.currency} className="overflow-hidden rounded-3xl bg-[#242529] text-white shadow-sm"><div className="border-b border-white/10 px-5 py-5 sm:px-6"><p className="text-xs font-medium text-white/60">Saldo pendiente · {t.currency === 'ARS' ? 'Pesos argentinos' : 'Dólares'}</p><p className="mt-2 break-words text-3xl font-semibold tracking-tight">{money(t.pending, t.currency)}</p><div className="mt-4 flex items-center gap-2 text-sm text-emerald-300"><Check size={15} /><span>Total abonado: {money(t.totalPaid, t.currency)}</span></div></div><div className="space-y-3 px-5 py-4 sm:px-6"><div className="flex items-start gap-3"><CalendarDays size={18} className="mt-0.5 shrink-0 text-white/50" /><div><p className="text-xs text-white/60">Próximo vencimiento</p><p className="mt-1 text-sm font-semibold">{t.nextDue ? `${formatDate(t.nextDue.dueDate)} · ${money(t.nextDue.balance, t.currency)}` : 'Sin próximos vencimientos'}</p></div></div>{t.overdueCount > 0 && <button onClick={() => { setOperation(''); setTab('installments'); }} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl bg-red-400/15 px-3 py-2 text-left text-xs text-red-200"><span>{t.overdueCount} {t.overdueCount === 1 ? 'cuota vencida' : 'cuotas vencidas'} · {money(t.overdueAmount, t.currency)}</span><ChevronRight size={16} className="shrink-0" /></button>}</div></article>)}</section><section className={surface}><div className="mb-4 flex items-center justify-between"><h2 className="font-semibold">Tus motos</h2><button onClick={() => setTab('bikes')} className="min-h-11 text-xs font-semibold text-brand">Ver compras <ArrowUpRight size={13} className="inline" /></button></div><div className="space-y-4">{ops.map((o, index) => <button key={o.id} onClick={() => chooseOperation(o.id, 'bikes')} className="flex w-full min-w-0 items-center gap-3 text-left"><div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl bg-slate-100">{o.motorcycle.photoUrl ? <img src={o.motorcycle.photoUrl} alt={`${o.motorcycle.brand} ${o.motorcycle.model}`} className="h-full w-full object-cover" /> : <Bike size={23} className="text-slate-400" />}</div><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{o.motorcycle.brand} {o.motorcycle.model}</p><p className="mt-0.5 text-xs text-slate-500">{o.status === 'CANCELLED' ? 'Compra anulada' : o.type === 'CASH' ? 'Compra de contado' : `${o.paidInstallments} de ${o.installmentsCount} cuotas pagadas`} · Compra {index + 1}</p>{o.type === 'FINANCED' && o.status === 'CONFIRMED' && <div role="progressbar" aria-label={`Progreso ${o.motorcycle.brand} ${o.motorcycle.model}`} aria-valuenow={o.progress} aria-valuemin={0} aria-valuemax={100} className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-brand" style={{ width: `${o.progress}%` }} /></div>}</div><ChevronRight size={17} className="shrink-0 text-slate-400" /></button>)}</div></section></div>}
+          {tab === 'bikes' && <section aria-label="Mis motos" className="space-y-4">{filter}{ops.filter(o => !operation || o.id === operation).map(o => <article key={o.id} className="overflow-hidden rounded-3xl border border-slate-200/70 bg-white shadow-sm"><div className="relative grid h-48 place-items-center overflow-hidden bg-[#eaeae7] sm:h-64">{o.motorcycle.photoUrl ? <img src={o.motorcycle.photoUrl} alt={`${o.motorcycle.brand} ${o.motorcycle.model}`} className="h-full w-full object-cover" /> : <div className="text-center text-slate-400"><Bike size={48} className="mx-auto" /><p className="mt-2 text-xs">Fotografía no disponible</p></div>}</div><div className="space-y-5 p-5 sm:p-6"><div><p className="text-xs text-slate-500">{formatDate(o.saleDate)} · {o.type === 'CASH' ? 'Contado' : 'Financiación'}</p><h2 className="mt-1 text-xl font-semibold">{o.motorcycle.brand} {o.motorcycle.model}{o.motorcycle.year ? ` · ${o.motorcycle.year}` : ''}</h2>{o.status === 'CANCELLED' && <div className="mt-2"><Status value="CANCELLED" /></div>}</div><dl className="grid grid-cols-2 gap-x-4 gap-y-5"><Datum label="Precio acordado" value={money(o.finalPrice, o.currency)} /><Datum label="Total abonado" value={money(o.totalPaid, o.currency)} /><Datum label="Anticipo abonado" value={money(o.downPaymentPaid, o.currency)} /><Datum label="Importe financiado" value={money(o.financedAmount, o.currency)} /><Datum label="Cuotas pagadas" value={`${o.paidInstallments} de ${o.installmentsCount}`} /><Datum label="Saldo pendiente" value={money(o.balance, o.currency)} /></dl>{o.type === 'FINANCED' && o.status === 'CONFIRMED' && <><div className="flex justify-between text-xs text-slate-500"><span>Progreso de tu financiación</span><span>{o.progress}%</span></div><div role="progressbar" aria-label="Progreso de financiación" aria-valuenow={o.progress} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-brand" style={{ width: `${o.progress}%` }} /></div><button onClick={() => chooseOperation(o.id, 'installments')} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-red-50 px-4 text-sm font-semibold text-brand">Ver mis cuotas <ChevronRight size={16} /></button></>}</div></article>)}</section>}
+          {tab === 'installments' && <section className={surface}><h2 className="mb-4 text-lg font-semibold">Tus cuotas, en detalle</h2>{filter}{!installments.length ? <p className="py-6 text-sm text-slate-500">Esta compra no tiene cuotas registradas.</p> : <div className="divide-y divide-slate-100">{installments.map(i => <article key={i.id} className="space-y-3 py-5 first:pt-0"><div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold">Cuota {i.number}</h3><p className="mt-1 text-xs text-slate-500">{i.operationLabel} · Vence {formatDate(i.dueDate)}</p></div><Status value={i.status} overdue={i.overdue} /></div><dl className="grid grid-cols-2 gap-3 text-sm"><Datum label="Importe de cuota" value={money(i.amount, i.currency)} /><Datum label="Recargos registrados" value={money(i.surchargeAmount, i.currency)} /><Datum label="Abonado" value={money(i.paidAmount, i.currency)} /><Datum label="Saldo pendiente" value={money(i.balance, i.currency)} /></dl></article>)}</div>}<p className="mt-4 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-500">Solo se muestran recargos efectivamente registrados por la agencia. No se aplican recargos automáticos.</p></section>}
+          {tab === 'payments' && <section className={surface}><h2 className="mb-4 text-lg font-semibold">Historial de pagos</h2>{filter}{!payments.length ? <p className="py-6 text-sm text-slate-500">Todavía no hay pagos registrados para esta compra.</p> : <div className="divide-y divide-slate-100">{payments.map(p => <article key={p.id} className="space-y-3 py-5 first:pt-0"><div className="flex flex-wrap justify-between gap-2"><div><p className="text-lg font-semibold">{money(p.amount, p.currency)}</p><p className="mt-1 text-xs text-slate-500">{formatDate(p.paidAt)} · {methods[p.method]}</p></div><Status value={p.status} /></div><p className="text-sm">{p.operationLabel}<span className="block mt-1 text-xs text-slate-500">{p.purpose === 'DOWN_PAYMENT' ? 'Anticipo' : p.installmentNumbers.length ? `Cuota${p.installmentNumbers.length > 1 ? 's' : ''} ${p.installmentNumbers.join(', ')}` : 'Pago de la operación'}</span></p>{p.status === 'PENDING_COLLECTION' && <p className="rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">Cheque pendiente de acreditación. Este importe todavía no integra el total abonado ni reduce tu deuda.</p>}{p.checkStatus === 'REJECTED' && <p className="text-xs text-red-700">Cheque rechazado. El pago no se considera abonado.</p>}{p.collectedAt && p.status === 'CONFIRMED' && <p className="text-xs text-slate-500">Acreditado el {formatDate(p.collectedAt)}</p>}{p.receiptUrl && <div className="flex flex-wrap gap-2"><a href={p.receiptUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-slate-100 px-3 text-xs font-semibold"><FileText size={15} />Ver recibo</a><a href={`${p.receiptUrl}?download=1`} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-3 text-xs font-semibold"><ArrowDownToLine size={15} />Descargar recibo</a></div>}</article>)}</div>}<p className="mt-4 text-xs leading-relaxed text-slate-500">Los cobros se confirman en la agencia. Los recibos son comprobantes internos, no facturas fiscales.</p></section>}
+        </>}
+        <section className="flex flex-col items-start justify-between gap-4 rounded-3xl border border-slate-200/60 bg-[#eeeee9] p-5 sm:flex-row sm:items-center sm:p-6"><div><h2 className="text-sm font-semibold">Estamos para acompañarte</h2><p className="mt-1 text-xs text-slate-500">Consultanos sobre tu compra o tus próximos pagos.</p></div>{summary.contact.whatsappUrl ? <a href={summary.contact.whatsappUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl bg-[#176c4a] px-4 py-3 text-xs font-semibold text-white"><MessageCircle size={17} className="shrink-0" />Contactar con SF MOTOS</a> : <p className="text-xs text-slate-500">La agencia todavía no configuró su contacto de WhatsApp.</p>}</section>
+        <p className="text-center text-[11px] leading-relaxed text-slate-500">Actualizado: {formatDateTime(summary.updatedAt)}.<br />Tu cuenta se actualiza automáticamente. Sin pagos online ni mensajes automáticos.</p>
+      </>}
+    </main>
+  </div>;
 }
 
-function DataRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-start justify-between gap-4 py-2.5">
-      <dt className="text-ink-muted">{label}</dt>
-      <dd className="text-right font-medium text-ink break-words">{value}</dd>
-    </div>
-  );
-}
-
-export default function EstadoCuentaPage() {
-  return (
-    <ClientGuard>
-      <PortalContent />
-    </ClientGuard>
-  );
-}
+function Datum({ label, value }: { label: string; value: string }) { return <div className="min-w-0"><dt className="text-[11px] leading-relaxed text-slate-500">{label}</dt><dd className="mt-1 break-words text-sm font-semibold">{value}</dd></div>; }
+export default function EstadoCuentaPage() { return <ClientGuard><PortalContent /></ClientGuard>; }

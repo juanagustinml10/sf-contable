@@ -32,23 +32,22 @@ export type ManagedUser = {
 };
 
 export type ClientSessionInfo = {
-  id: string;
-  publicCode: string;
   firstName: string;
   lastName: string;
-  documentNumber: string;
-  phone: string | null;
-  address: string | null;
   status: string;
-  createdAt: string;
 };
 
 export type ClientPortalSummary = {
   financialModulesAvailable: boolean;
+  updatedAt: string;
+  totals: Array<{ currency: string; pending: number; totalPaid: number; overdueCount: number; overdueAmount: number; nextDue: PortalInstallment | null }>;
+  contact: { whatsappUrl: string | null };
   sections: {
-    operations: Array<{ id: string; saleNumber: string; saleDate: string; finalPrice: number; currency: string; status: string; type: string; totalPaid: number; balance: number; motorcycle?: { brand: string; model: string; year: number | null } | null }>;
-    installments: Array<{ id: string; saleId: string; saleNumber: string; number: number; dueDate: string; totalAmount: number; paidAmount: number; balance: number; currency: string; status: string }>;
-    payments: Array<{ id: string; receiptNumber: string; paidAt: string; amount: number; currency: string; method: string; status: string; sale?: { saleNumber: string } }>;
-    debts: Array<{ installmentId: string; saleNumber: string; number: number; dueDate: string; balance: number; currency: string; status: string }>;
+    operations: Array<{ id: string; saleDate: string; finalPrice: number; currency: string; status: string; type: string; totalPaid: number; balance: number; downPaymentAgreed: number; downPaymentPaid: number; financedAmount: number; installmentsCount: number; paidInstallments: number; progress: number; motorcycle: { brand: string; model: string; year: number | null; photoUrl: string | null } }>;
+    installments: PortalInstallment[];
+    payments: Array<{ id: string; operationId: string; operationLabel: string; receiptNumber: string; paidAt: string; collectedAt: string | null; amount: number; currency: string; method: string; status: string; purpose: string; checkStatus: string | null; installmentNumbers: number[]; receiptUrl: string | null }>;
+    debts: PortalInstallment[];
   };
 };
+
+export type PortalInstallment = { id: string; operationId: string; operationLabel: string; number: number; dueDate: string; amount: number; surchargeAmount: number; totalAmount: number; paidAmount: number; balance: number; currency: string; status: string; overdue: boolean };

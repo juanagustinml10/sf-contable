@@ -4,6 +4,7 @@ import { Request, Response } from 'express';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { generateOpaqueToken, hashToken, generateCsrfToken, generateClientAccessCode } from '../../common/security/token.util';
+import { PortalAccountService } from './portal-account.service';
 
 function getCookieBaseOptions() {
   const isProd = process.env.NODE_ENV === 'production';
@@ -12,7 +13,7 @@ function getCookieBaseOptions() {
 
 @Injectable()
 export class ClientPortalService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly account: PortalAccountService) {}
 
   private hashAccessCode(code: string): string {
     const pepper = process.env.CLIENT_CODE_PEPPER || 'dev-pepper-change-me';
@@ -121,77 +122,9 @@ export class ClientPortalService {
     return { client: this.serializeClient(client) };
   }
 
-  /**
-   * Datos del portal exclusivamente del cliente autenticado.
-   * Los módulos financieros aún no están implementados: las secciones se devuelven
-   * vacías en lugar de mostrar saldos demostrativos.
-   */
+  /** Whitelisted read model scoped to the authenticated client, never a caller-supplied id. */
   async summary(clientId: string) {
-    const sales = await this.prisma.sale.findMany({
-      where: { clientId, status: { not: 'CANCELLED' } },
-      select: {
-        id: true, saleNumber: true, saleDate: true, finalPrice: true, currency: true, status: true, type: true,
-        motorcycle: { select: { brand: true, model: true, year: true } },
-        payments: { where: { status: 'CONFIRMED' }, select: { amount: true } },
-      },
-      orderBy: { saleDate: 'desc' },
-      take: 30,
-    });
-    const saleIds = sales.map((s) => s.id);
-    const installments = saleIds.length
-      ? await this.prisma.saleInstallment.findMany({
-          where: { saleId: { in: saleIds }, status: { not: 'CANCELED' } },
-          select: { id: true, saleId: true, number: true, dueDate: true, totalAmount: true, paidAmount: true, currency: true, status: true, sale: { select: { saleNumber: true } } },
-          orderBy: { dueDate: 'asc' },
-        })
-      : [];
-    const payments = saleIds.length
-      ? await this.prisma.payment.findMany({
-          where: { saleId: { in: saleIds }, status: { in: ['CONFIRMED', 'PENDING_COLLECTION'] } },
-          select: { id: true, receiptNumber: true, paidAt: true, amount: true, currency: true, method: true, status: true, sale: { select: { saleNumber: true } } },
-          orderBy: { paidAt: 'desc' },
-          take: 30,
-        })
-      : [];
-
-    const operations = sales.map((s) => {
-      const collected = s.payments.reduce((acc, p) => acc + Number(p.amount), 0);
-      const finalPrice = Number(s.finalPrice);
-      return {
-        id: s.id,
-        saleNumber: s.saleNumber,
-        saleDate: s.saleDate,
-        finalPrice,
-        currency: s.currency,
-        status: s.status,
-        type: s.type,
-        motorcycle: s.motorcycle,
-        totalPaid: Number(collected.toFixed(2)),
-        balance: Number(Math.max(finalPrice - collected, 0).toFixed(2)),
-      };
-    });
-
-    const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    const todayDate = new Date(todayStr + 'T00:00:00.000Z');
-    const mappedInstallments = installments.map((i) => {
-      const balance = Math.max(Number(i.totalAmount) - Number(i.paidAmount), 0);
-      const isOverdue = i.status !== 'PAID' && new Date(i.dueDate) < todayDate;
-      return {
-        id: i.id, saleId: i.saleId, saleNumber: i.sale.saleNumber, number: i.number, dueDate: i.dueDate,
-        totalAmount: Number(i.totalAmount), paidAmount: Number(i.paidAmount), balance: Number(balance.toFixed(2)),
-        currency: i.currency, status: isOverdue && (i.status === 'PENDING' || i.status === 'OVERDUE') ? 'OVERDUE' : i.status,
-      };
-    });
-
-    return {
-      financialModulesAvailable: true,
-      sections: {
-        operations,
-        installments: mappedInstallments,
-        payments: payments.map((p) => ({ ...p, amount: Number(p.amount) })),
-        debts: mappedInstallments.filter((i) => i.balance > 0).map((i) => ({ installmentId: i.id, saleNumber: i.saleNumber, number: i.number, dueDate: i.dueDate, balance: i.balance, currency: i.currency, status: i.status })),
-      },
-    };
+    return this.account.summary(clientId);
   }
 
   // Infraestructura admin: generar/regenerar código (se devuelve solo una vez)
@@ -263,15 +196,9 @@ export class ClientPortalService {
 
   private serializeClient(client: any) {
     return {
-      id: client.id,
-      publicCode: client.publicCode,
       firstName: client.firstName,
       lastName: client.lastName,
-      documentNumber: client.documentNumber,
-      phone: client.phone,
-      address: client.address,
       status: client.status,
-      createdAt: client.createdAt,
     };
   }
 }

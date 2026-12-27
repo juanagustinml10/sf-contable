@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { startBrowserFrontend } from './browser-frontend.mjs';
 
 if (new URL(process.env.DATABASE_URL || 'postgresql://localhost/unsafe').pathname !== '/sf_motos_intelligence_test') throw new Error('Usar npm run test:browser con base aislada.');
 const frontend = fileURLToPath(new URL('../../frontend/', import.meta.url));
@@ -21,7 +22,7 @@ async function post(path, body) {
 }
 async function get(path) { const r = await page.request.get(`${origin}/api${path}`); assert.ok(r.ok(), await r.text()); return r.json(); }
 test.before(async () => {
-  server = spawn(process.execPath, [resolve(frontend, 'node_modules/next/dist/bin/next'), 'dev', '--port', '3003'], { cwd: frontend, env: { ...process.env, NEXT_DIST_DIR: '.next-e2e', BACKEND_API_URL: process.env.TEST_API_BASE.replace(/\/api$/, '') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  server = startBrowserFrontend(frontend);
   server.stdout.on('data', c => { logs += c; }); server.stderr.on('data', c => { logs += c; });
   let ready = false;
   for (let i = 0; i < 120; i++) { if (server.exitCode !== null) throw new Error(logs); try { if ((await fetch(`${origin}/acceso`)).ok) { ready = true; break; } } catch {} await new Promise(r => setTimeout(r, 500)); }

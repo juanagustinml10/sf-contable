@@ -5,16 +5,16 @@ Proyecto independiente (no reutiliza repositorio, base de datos ni infraestructu
 
 ## Estado del proyecto
 
-**Etapa 8: cambio de monedas dentro de Finanzas.** Compras/ventas manuales ARS/USD, transferencias propias, comisiones separadas, cheques con liquidación diferida, vista previa de saldos e historial con reversiones auditadas. Conserva la integración comercial-financiera y el rediseño administrativo responsive. Ver [operación de Etapa 8](docs/etapa8-cambio-monedas.md), [Etapa 7](docs/etapa7-integracion.md) y [base financiera](docs/etapa6-finanzas.md).
+**Etapa 9: portal del cliente.** Interfaz móvil e independiente para consultar estado de cuenta con el código privado de 12 dígitos: resumen por moneda, motos con foto y progreso de financiación, cuotas con estados y recargos registrados, historial de pagos con cheques pendientes diferenciados, recibos internos descargables y contacto de WhatsApp configurable. Sin pagos online ni mensajes automáticos. Ver [portal de Etapa 9](docs/etapa9-portal.md), [navegación secundaria administrativa](docs/navegacion-secundaria.md), [Etapa 8](docs/etapa8-cambio-monedas.md) y [base financiera](docs/etapa6-finanzas.md).
 
-**Sin importación retrospectiva:** los históricos requieren conciliación administrativa explícita en `/conciliacion`, sin alterar el libro existente. El stock inicial no produce egresos ni deudas. El cambio ARS/USD es exclusivamente manual: sin cotizaciones externas ni conversiones automáticas. Sin intereses automáticos, IA ni WhatsApp automático. **Etapa 9 no iniciada; requiere autorización.**
+**Sin importación retrospectiva:** los históricos requieren conciliación administrativa explícita en `/conciliacion`, sin alterar el libro existente. El stock inicial no produce egresos ni deudas. El cambio ARS/USD es exclusivamente manual: sin cotizaciones externas ni conversiones automáticas. Sin intereses automáticos ni IA. **Etapa 10 no iniciada; requiere autorización.**
 
 ## Tecnologías
 
 - **Frontend:** Next.js 15, React 19, TypeScript, Tailwind CSS, shadcn/ui (patrón de componentes), Recharts, Lucide React.
 - **Backend:** NestJS 10, TypeScript.
 - **Base de datos:** PostgreSQL 18 (independiente, `sf_motos_intelligence`).
-- **ORM / migraciones:** Prisma 6; migraciones versionadas hasta `20261223000810_etapa8_cambio_monedas`, sin contabilización histórica automática.
+- **ORM / migraciones:** Prisma 6; migraciones versionadas hasta `20261226000900_etapa9_portal`, sin contabilización histórica automática.
 - **Seguridad:** bcryptjs (12 rounds), cookies HttpOnly + SameSite, CSRF, HMAC-SHA256 para códigos de portal, SHA-256 para tokens de sesión, fotografías validadas y servidas con autorización.
 
 ## Estructura del proyecto
@@ -153,12 +153,12 @@ npm run start:dev      # desarrollo (watch)
 npm run build          # compilar
 npm run start:prod     # ejecutar dist
 npm run prisma:seed    # seed idempotente
-npm test               # compila y ejecuta Etapas 2 a 8 SOLO en la BD de pruebas
+npm test               # compila y ejecuta Etapas 2 a 9 SOLO en la BD de pruebas
 npm run test:browser   # las mismas suites + Chromium móvil/escritorio (frontend de prueba en 3003)
 npm run test:direct    # ejecuta suites contra un backend ya activo (TEST_API_BASE)
 ```
 
-> `npm test` usa exclusivamente `sf_motos_intelligence_test` (la recrea), credenciales, limitadores y archivos aislados. Incluye todas las regresiones anteriores y la suite Etapa 8. Los contratos de las pruebas antiguas de «sin integración» se actualizaron al nuevo impacto contable autorizado, sin omitir sus flujos. `npm run test:browser` añade Chromium móvil/escritorio para Etapas 6, 7, rediseño administrativo y Etapa 8. Instalar antes Chromium desde `frontend` con `npx playwright install chromium`. No ejecutar dos harness simultáneamente.
+> `npm test` usa exclusivamente `sf_motos_intelligence_test` (la recrea), credenciales, limitadores y archivos aislados. Incluye todas las regresiones anteriores y las suites de Etapa 8 y Etapa 9. Los contratos de las pruebas antiguas de «sin integración» se actualizaron al nuevo impacto contable autorizado, sin omitir sus flujos. `npm run test:browser` añade Chromium móvil/escritorio para Etapas 6, 7, rediseño administrativo con navegación secundaria, y Etapas 8 y 9 (portal del cliente). Instalar antes Chromium desde `frontend` con `npx playwright install chromium`. No ejecutar dos harness simultáneamente.
 
 ## Endpoints disponibles (Etapas 2, 3 y 4)
 

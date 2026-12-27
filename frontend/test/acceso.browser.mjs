@@ -85,8 +85,9 @@ test.before(async () => {
   } });
   assert.equal(fixture.status(), 201);
   const data = await fixture.json(); clientId = data.client.id; clientCode = data.accessCode;
-  const uiProcess = start([resolve(frontend, 'node_modules/next/dist/bin/next'), 'dev', '--port', '3003'], frontend, {
-    NEXT_DIST_DIR: '.next-e2e', BACKEND_API_URL: 'http://localhost:3002',
+  const compiled = process.env.TEST_FRONTEND_DIST;
+  const uiProcess = start([resolve(frontend, 'node_modules/next/dist/bin/next'), compiled ? 'start' : 'dev', '--port', '3003'], frontend, {
+    NODE_ENV: compiled ? 'production' : 'development', NEXT_DIST_DIR: compiled || `.next-e2e/access-${process.pid}`, BACKEND_API_URL: 'http://localhost:3002',
   });
   await ready(uiProcess, `${baseURL}/acceso`);
   browser = await chromium.launch({ headless: true });
@@ -179,7 +180,9 @@ test('Autenticación de cliente real: enlace directo, código privado y sesión 
     const session = (await context.cookies()).find(c => c.name === 'sfm_client_session');
     assert.equal(session.httpOnly, true);
     const me = await page.request.get(`${baseURL}/api/client-auth/me`); assert.equal(me.status(), 200);
-    assert.equal((await me.json()).client.id, clientId);
+    const identity = (await me.json()).client;
+    assert.equal(identity.id, undefined); // Etapa 9 intentionally removes internal client identifiers.
+    assert.ok(identity.firstName);
     await page.goto(`${baseURL}/acceso?modo=cliente`); await page.waitForURL('**/portal/estado-cuenta');
     assert.deepEqual(pageErrors, []);
   } finally { await context.close(); }

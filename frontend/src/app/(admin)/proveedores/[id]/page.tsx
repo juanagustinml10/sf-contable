@@ -1,4 +1,5 @@
 "use client";
+import { SectionTabs } from '@/components/layout/section-tabs';
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -138,6 +139,7 @@ export default function SupplierDetailPage() {
         )}
       </div>
 
+      <SectionTabs />
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader>

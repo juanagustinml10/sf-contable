@@ -1,4 +1,5 @@
 "use client";
+import { SectionTabs } from '@/components/layout/section-tabs';
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -218,6 +219,7 @@ export default function MotorcycleDetailPage() {
         </div>
       </div>
 
+      <SectionTabs />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card>
           <CardContent className="p-4">

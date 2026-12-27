@@ -75,8 +75,21 @@ a {
 .admin-shell h1 { font-size: clamp(1.375rem, 2.3vw, 1.75rem); font-weight: 650; }
 .admin-shell p, .sf-dialog p { overflow-wrap: anywhere; }
 .admin-shell select, .sf-dialog select { max-width: 100%; min-width: 0; min-height: 44px; }
-#section-choice { text-overflow: ellipsis; }
-.section-tabs a { white-space: nowrap; }
+.module-header { display: flex; min-width: 0; flex-direction: column; gap: 1rem; }
+.module-header__heading { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; }
+.module-header__actions { display: flex; max-width: 100%; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.admin-shell .module-header__actions button { min-height: 40px; height: auto; padding-top: .5rem; padding-bottom: .5rem; font-size: .8125rem; }
+.module-tabs { min-width: 0; max-width: 100%; border-bottom: 1px solid #eceef1; padding-bottom: .875rem; }
+.module-tabs__scroll { position: relative; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; border-radius: .875rem; scrollbar-width: thin; scrollbar-color: #cbd0d8 transparent; }
+.module-tabs__track { display: flex; width: max-content; min-width: 100%; align-items: center; gap: .25rem; padding: .3rem; border: 1px solid #eceef1; border-radius: .875rem; background: #f4f5f7; }
+.module-tabs .module-tabs__link { display: inline-flex; flex: 0 0 auto; min-height: 40px; align-items: center; justify-content: center; gap: .5rem; padding: .5rem .8rem; border: 1px solid transparent; border-radius: .625rem; color: #515866; font-size: .8125rem; font-weight: 550; line-height: 1.25rem; white-space: nowrap; transition: background-color .15s, color .15s, box-shadow .15s; }
+.module-tabs__link svg { flex-shrink: 0; }
+.module-tabs .module-tabs__link:hover { background: white; color: var(--ink, #111827); }
+.module-tabs .module-tabs__link[aria-current="page"] { background: var(--brand); color: white; border-color: var(--brand-dark); box-shadow: 0 2px 5px rgb(165 22 22 / .16); }
+.module-tabs__scroll:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+.admin-shell .module-tabs__link:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.module-tabs .module-tabs__link[aria-current="page"]:focus-visible { outline: 2px solid white; outline-offset: -4px; }
+@media (max-width: 639px) { .module-tabs .module-tabs__link { min-height: 44px; padding-inline: .7rem; } .module-header__actions { gap: .375rem; } }
 .admin-shell input, .sf-dialog input, .sf-dialog textarea { min-height: 44px; }
 .admin-shell table th { font-size: 11px; text-transform: none; letter-spacing: 0; }
 .admin-shell a:focus-visible, .admin-shell button:focus-visible, summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }

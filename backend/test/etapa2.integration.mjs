@@ -219,8 +219,9 @@ test('8. Portal cliente: código de 12 dígitos, rechazo, aislamiento y revocaci
 
   const me = await req('/client-auth/me', { cookies: clientCookie });
   assert.equal(me.status, 200);
-  assert.equal(me.data.client.id, clientA.id);
-  assert.notEqual(me.data.client.id, clientB.id);
+  assert.equal(me.data.client.firstName, clientA.firstName);
+  assert.equal(me.data.client.id, undefined); // Etapa 9: no internal identifiers in client responses.
+  assert.ok(!JSON.stringify(me.data).includes(clientB.id));
 
   // El portal no debe aceptar sesión administrativa
   const crossAdmin = await req('/client-auth/me', { cookies: adminCookie });

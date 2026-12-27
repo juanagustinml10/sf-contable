@@ -1,4 +1,5 @@
 "use client";
+import { ModuleHeader } from '@/components/layout/module-header';
 
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Search, DollarSign } from "lucide-react";
@@ -65,13 +66,7 @@ export default function CuotasCobranzasPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">Cuotas y cobranzas</h1>
-          <p className="mt-1 text-sm text-ink-muted">Seguimiento de cuotas, vencimientos y cobros.</p>
-        </div>
-        <Button variant="outline" size="icon" onClick={load} aria-label="Recargar" className="min-h-10 min-w-10"><RefreshCw className="h-4 w-4" /></Button>
-      </div>
+      <ModuleHeader title="Cuotas y cobranzas" activeQuery={{ estado: status }} actions={<Button variant="outline" size="icon" onClick={load} aria-label="Recargar" className="min-h-10 min-w-10"><RefreshCw className="h-4 w-4" /></Button>} />
       {notice && <StatusMessage type={notice.type} message={notice.message} onClose={() => setNotice(null)} />}
 
       <Card>

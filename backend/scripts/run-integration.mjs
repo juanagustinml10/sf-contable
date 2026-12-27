@@ -165,6 +165,23 @@ async function runSuite(file, namespace) {
   }
 }
 
+async function buildBrowserFrontend() {
+  const frontend = resolve(BACKEND, '../frontend');
+  baseEnv.TEST_FRONTEND_DIST = '.next-e2e/verified';
+  console.log('\n=== Compilando frontend de navegador aislado (producción) ===');
+  await new Promise((done, fail) => {
+    const child = spawn(process.execPath, [resolve(frontend, 'node_modules/next/dist/bin/next'), 'build'], {
+      cwd: frontend,
+      env: { ...baseEnv, NODE_ENV: 'production', NEXT_DIST_DIR: baseEnv.TEST_FRONTEND_DIST, BACKEND_API_URL: API_BASE.replace(/\/api$/, '') },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let logs = '';
+    child.stdout.on('data', c => { logs += c; }); child.stderr.on('data', c => { logs += c; });
+    child.once('error', fail);
+    child.once('exit', code => code === 0 ? done() : fail(new Error(`Build de navegador falló: ${logs}`)));
+  });
+}
+
 try {
   await runTests('dashboard.presentation.mjs', {});
   await runCommand('npm', ['run', 'build']);
@@ -176,12 +193,15 @@ try {
   await runSuite('etapa6.integration.mjs', `etapa6-${RUN_ID}`);
   await runSuite('etapa7.integration.mjs', `etapa7-${RUN_ID}`);
   await runSuite('etapa8.integration.mjs', `etapa8-${RUN_ID}`);
+  await runSuite('etapa9.integration.mjs', `etapa9-${RUN_ID}`);
   await runSuite('dashboard.integration.mjs', `dashboard-${RUN_ID}`);
   if (process.env.TEST_BROWSER === '1' || process.argv.includes('--browser')) {
+    await buildBrowserFrontend();
     await runSuite('etapa6.browser.mjs', `browser-${RUN_ID}`);
     await runSuite('etapa7.browser.mjs', `browser7-${RUN_ID}`);
     await runSuite('redesign.browser.mjs', `redesign-${RUN_ID}`);
     await runSuite('etapa8.browser.mjs', `browser8-${RUN_ID}`);
+    await runSuite('etapa9.browser.mjs', `browser9-${RUN_ID}`);
   }
   console.log('\nTodas las suites de integración pasaron contra la base de pruebas aislada.');
 } catch (e) {

@@ -1,4 +1,5 @@
 "use client";
+import { ModuleHeader } from '@/components/layout/module-header';
 
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, UserCheck, UserX, KeyRound, RefreshCw } from "lucide-react";
@@ -145,14 +146,7 @@ export default function UsuariosPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">Usuarios</h1>
-          <p className="mt-2 text-sm text-ink-muted">
-            Administración de usuarios internos, roles y acceso al sistema.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+      <ModuleHeader title="Usuarios" actions={<>
           <Button variant="outline" size="icon" onClick={load} aria-label="Recargar">
             <RefreshCw className="h-4 w-4" />
           </Button>
@@ -162,8 +156,7 @@ export default function UsuariosPage() {
               Nuevo usuario
             </Button>
           )}
-        </div>
-      </div>
+      </>} />
 
       {notice && <StatusMessage type={notice.type} message={notice.message} onClose={() => setNotice(null)} />}
 

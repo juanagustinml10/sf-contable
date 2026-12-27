@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startBrowserFrontend } from './browser-frontend.mjs';
 
 const frontend = fileURLToPath(new URL('../../frontend/', import.meta.url));
 const require = createRequire(resolve(frontend, 'package.json'));
@@ -20,11 +21,7 @@ const wallet = `Cartera móvil ${suffix}`;
 const apiFailures = [];
 
 test.before(async () => {
-  server = spawn(process.execPath, [resolve(frontend, 'node_modules/next/dist/bin/next'), 'dev', '--port', '3003'], {
-    cwd: frontend,
-    env: { ...process.env, NEXT_DIST_DIR: '.next-e2e', BACKEND_API_URL: process.env.TEST_API_BASE.replace(/\/api$/, '') },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  server = startBrowserFrontend(frontend);
   server.stdout.on('data', c => { logs += c; }); server.stderr.on('data', c => { logs += c; });
   for (let i = 0; i < 120; i++) {
     if (server.exitCode !== null) throw new Error(logs);

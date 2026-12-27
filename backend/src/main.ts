@@ -9,6 +9,12 @@ async function bootstrap() {
 
   app.setGlobalPrefix('api');
   app.use(cookieParser());
+  app.use('/api/client-auth', (_req: any, res: any, next: any) => {
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('Vary', 'Cookie');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  });
   const motorcycleJson = json({ limit: '3mb' });
   const parseMotorcycleBody: RequestHandler = (req, res, next) => motorcycleJson(req, res, next);
   app.use('/api/motorcycles', parseMotorcycleBody);
